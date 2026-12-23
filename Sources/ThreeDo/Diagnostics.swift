@@ -321,6 +321,43 @@ extension AppDelegate {
             clickRow(list, first)
             check(!list.projectsOpen && reached { list.window?.frame.height == closedHeight }, "\(name): Zugeklappt ist die Liste wieder so hoch wie vorher")
         }
+        // Ein Klick woanders in ThreeDo beendet die Eingabe. Leeres verschwindet, Getipptes bleibt.
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            guard let around = list.superview else { continue }
+            replaceForTesting(Self.plan([]))
+            replaceForTesting(Projects(["p1", "p2"]))
+            for p in projects.items { markProject(id: p.id) }
+            if name == "Insel" { view.expandNow() }
+            // Jedes Mal neu berechnet: Mit mehr Todos wird das Fenster höher.
+            func clickTitle() { click(around, around.convert(NSPoint(x: list.frame.minX + 40, y: list.frame.minY - 8), to: nil)) }
+            clickRow(list, 0)
+            let opened = list.editing != nil
+            clickTitle()
+            let byTitle = opened && list.editing == nil
+            clickRow(list, 0)
+            clickMark(list, 0)
+            let byMark = list.editing == nil && plan.todos.isEmpty
+            clickRow(list, 0)
+            let first = list.editing
+            clickRow(list, 1)
+            let moves = first != nil && list.editing != nil && list.editing != first
+            clickClose(list, 1, count: 2)
+            let stays = list.editing != nil
+            list.finishEditing(commit: false)
+            check(byTitle && byMark && moves && stays && plan.todos.isEmpty && (name != "Insel" || view.expanded),
+                  "\(name): Klick auf Titel oder Kreis beendet eine leere Eingabe, Klick auf eine andere Zeile wechselt dorthin \([byTitle, byMark, moves, stays])")
+            replaceForTesting(Self.plan(["a", "b", "c"], done: [0], then: ["d"]))
+            list.beginEditing(.existing(plan.todos[1].id))
+            type(list, "b neu")
+            clickRow(list, 3)
+            let byHeading = list.editing == nil && plan.todos[1].title.hasSuffix("b neu")
+            list.beginEditing(.existing(plan.todos[2].id))
+            type(list, "c neu")
+            clickTitle()
+            check(byHeading && list.editing == nil && plan.todos[2].title.hasSuffix("c neu") && plan.openCount == 3,
+                  "\(name): Klick daneben beendet die Eingabe und übernimmt den Text \(byHeading) \(plan.todos.map(\.title))")
+            replaceForTesting(Projects())
+        }
         // Markierte Projekte: Rechtsklick, höchstens drei, Vorschläge auf freien Plätzen, ausschaltbar.
         func rightClickRow(_ list: TodoListView, _ i: Int) {
             let r = list.rects()[i]

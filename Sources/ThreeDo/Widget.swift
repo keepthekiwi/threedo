@@ -192,7 +192,10 @@ final class WidgetView: NSView {
         if !wasDragged, asksFocus { list.actions?.answerFocus() }
         if wasDragged {
             onMoved?()
-        } else if !wide {
+        } else if wide {
+            // Klicks in der Liste wertet sie selbst aus.
+            if !list.frame.contains(convert(event.locationInWindow, from: nil)) { list.finishEditing(commit: true) }
+        } else {
             let p = convert(event.locationInWindow, from: nil)
             let todos = smallTodos
             if let i = todos.indices.first(where: { hypot(center($0).x - p.x, center($0).y - p.y) <= 15 }) {
