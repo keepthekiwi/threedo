@@ -1,6 +1,3 @@
-// Address of the donation page. While it is empty, the page does not mention donations.
-const SUPPORT_URL = "";
-
 const root = document.documentElement;
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const $ = (id) => document.getElementById(id);
@@ -135,11 +132,10 @@ function setLanguage(to) {
     const src = `img/${img.dataset.img}-${to}.webp`;
     if (img.getAttribute("src") !== src) img.src = src;
   }
+  const cup = document.querySelector("#thanks svg");
+  cup.dataset.en ??= cup.getAttribute("aria-label");
+  cup.setAttribute("aria-label", cup.dataset[to]);
   render();
 }
 for (const b of document.querySelectorAll("[data-set]")) b.addEventListener("click", () => setLanguage(b.dataset.set));
-if (SUPPORT_URL) {
-  $("support").hidden = false;
-  for (const a of document.querySelectorAll("[data-support]")) a.href = SUPPORT_URL;
-}
 setLanguage(new URLSearchParams(location.search).get("lang") === "de" ? "de" : "en");

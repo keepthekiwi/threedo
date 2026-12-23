@@ -57,6 +57,10 @@ ThreeDo läuft in der macOS-Sandbox ohne weitere Berechtigung: kein Netzwerk, ke
 
 Swift und AppKit, keine Abhängigkeiten. `scripts/check.sh` prüft alles: Regeln, Bedienung, Sandbox, Speicher, Speicherlecks und Rechenzeit. Dabei übernimmt eine Testfassung kurz die Tastatur. Die Kommentare im Code und die Ausgaben der Prüfung sind deutsch.
 
+## Danke sagen
+
+ThreeDo kostet nichts, und du bist mir nichts schuldig. Wenn es deine Tage etwas ruhiger macht und du magst, kannst du mir über PayPal [einen Kaffee spendieren](https://paypal.me/keepthekiwi). Auch über einen Stern hier auf GitHub freue ich mich. Die App ist für alle gleich. Es ist ein persönliches Dankeschön, keine steuerlich absetzbare Spende.
+
 ## Lizenz
 
 Copyright (C) 2026 keepthekiwi
