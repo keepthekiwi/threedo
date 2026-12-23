@@ -148,13 +148,6 @@ private func plan(_ titles: String...) -> DayPlan {
         #expect(ListItem.items(for: p) == p.todos.map(ListItem.todo))
     }
 
-    @Test func fusszeileBleibtBeiDreiOffenenLeer() {
-        var p = plan("a", "b", "c")
-        #expect(PlanSummary.headline(p) == "")
-        p.toggle(id: p.todos[0].id)
-        #expect(PlanSummary.headline(p) == "2 still open")
-    }
-
     @Test func entferntesHaupttodoMachtSeinenPlatzWiederFrei() {
         var p = plan("a", "b", "c")
         p.toggle(id: p.todos[1].id)

@@ -41,7 +41,7 @@ final class TrianglesView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     func show(_ days: [DayPlan]) {
-        guard !hasDrawn || (window?.occlusionState.contains(.visible) ?? true) else {
+        guard !hasDrawn || ToolPanel.ignoresOcclusion || (window?.occlusionState.contains(.visible) ?? true) else {
             pending = days
             return
         }

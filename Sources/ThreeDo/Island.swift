@@ -292,8 +292,8 @@ final class IslandView: NSView {
             button.alphaValue = lower ? 1 : 0
             if let l = button.layer, expanded, animated { animate(l, "opacity", from: from, to: Float(lower ? 1 : 0), duration: 0.22 * slowdown, curve: CAMediaTimingFunction(name: .easeOut)) }
         }
+        // Rechts bleibt es leer, nur ein Hinweis steht dort für einen Moment.
         header.right = hint.map { .init(text: $0, weight: .medium, color: Theme.notice) }
-            ?? .init(text: PlanSummary.headline(plan), color: Theme.textSecondary)
     }
 
     // MARK: Form und Bewegung

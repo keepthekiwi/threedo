@@ -22,12 +22,16 @@ final class WidgetView: NSView {
     }
     let list = TodoListView(rowHeight: 30)
     let toolMenu = ToolMenu()
-    var onLayout: (() -> Void)?
+    /// Die Größe hat sich geändert. `true`: Das Fenster darf weich dorthin wachsen oder schrumpfen.
+    var onLayout: ((Bool) -> Void)?
     var onMoved: (() -> Void)?
     var onSizeChoice: ((Bool) -> Void)?
 
     private let header = TextStripView(frame: .zero)
-    private var dragStart: (mouse: NSPoint, origin: NSPoint)?
+    /// Die Maus und die linke obere Ecke des Fensters beim Drücken. Die Höhe darf sich währenddessen ändern.
+    private var dragStart: (mouse: NSPoint, corner: NSPoint)?
+    var isMoving: Bool { dragStart != nil && wasDragged }
+    private var tracking: NSTrackingArea?
     /// Das Widget wurde seit dem Drücken der Maustaste verschoben: Das Loslassen ist dann kein Klick.
     private(set) var wasDragged = false
     /// Verdeckt wird nichts gezeichnet, sonst sammelt macOS Grafikspeicher an. Das wird nachgeholt.
@@ -44,7 +48,11 @@ final class WidgetView: NSView {
         wantsLayer = true
         addSubview(header)
         addSubview(list)
-        list.onHeight = { [weak self] _ in self?.invalidate() }
+        list.hidesLower = !IslandView.showsLowerForTesting
+        list.onHeight = { [weak self] _ in self?.invalidate(animated: true) }
+        // War die Maus während der Eingabe oder beim Ziehen schon weg, klappt der untere Teil danach zu.
+        list.onEditing = { [weak self] editing in if !editing { self?.closeLowerUnlessInside() } }
+        list.onDragEnd = { [weak self] in self?.closeLowerUnlessInside() }
     }
 
     required init?(coder: NSCoder) { nil }
@@ -56,14 +64,14 @@ final class WidgetView: NSView {
         wide ? NSSize(width: Self.wideWidth, height: 38 + list.preferredHeight + 12) : NSSize(width: Self.smallSide, height: Self.smallSide)
     }
 
-    func invalidate() {
-        guard !hasDrawn || (window?.occlusionState.contains(.visible) ?? true) else {
+    func invalidate(animated: Bool = false) {
+        guard !hasDrawn || ToolPanel.ignoresOcclusion || (window?.occlusionState.contains(.visible) ?? true) else {
             dirtyWhileHidden = true
             return
         }
         dirtyWhileHidden = false
         list.plan = plan
-        onLayout?()
+        onLayout?(animated)
         needsDisplay = true
         sync()
     }
@@ -138,9 +146,36 @@ final class WidgetView: NSView {
 
     // MARK: Maus
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeLower), object: nil)
+    }
+
+    override func mouseExited(with event: NSEvent) { closeLowerUnlessInside() }
+
+    private func closeLowerUnlessInside() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeLower), object: nil)
+        guard list.hidesLower, list.showsLower else { return }
+        perform(#selector(closeLower), with: nil, afterDelay: 0.8)
+    }
+
+    /// Wie bei der Insel: Ist die Maus weg, bleiben nur die Todos stehen. Eine Eingabe hält den unteren Teil offen.
+    @objc private func closeLower() {
+        guard list.hidesLower, list.editing == nil, !list.isDragging, !mouseIsOver else { return }
+        list.openSection = nil
+        list.setLower(false)
+    }
+
     override func mouseDown(with event: NSEvent) {
         wasDragged = false
-        dragStart = window.map { (NSEvent.mouseLocation, $0.frame.origin) }
+        dragStart = window.map { (NSEvent.mouseLocation, NSPoint(x: $0.frame.minX, y: $0.frame.maxY)) }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -149,7 +184,7 @@ final class WidgetView: NSView {
         let dx = now.x - dragStart.mouse.x, dy = now.y - dragStart.mouse.y
         if !wasDragged, hypot(dx, dy) < 4 { return }
         wasDragged = true
-        window.setFrameOrigin(NSPoint(x: dragStart.origin.x + dx, y: dragStart.origin.y + dy))
+        window.setFrameTopLeftPoint(NSPoint(x: dragStart.corner.x + dx, y: dragStart.corner.y + dy))
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -200,6 +235,10 @@ final class WidgetView: NSView {
 final class WidgetController: NSObject {
     private var panel: ToolPanel?
     private var view: WidgetView?
+    /// Nur für Prüfungen und Bilder abschaltbar.
+    var animated = true
+    /// Wohin das Fenster gerade wächst oder schrumpft.
+    private var goal: NSRect?
     weak var actions: TodoActions?
 
     var plan = DayPlan(day: "") {
@@ -255,7 +294,7 @@ final class WidgetController: NSObject {
             // Wie viele Projekte hinpassen, hängt von der Höhe auf dem Bildschirm ab.
             view?.invalidate()
         }
-        view.onLayout = { [weak self] in self?.layout() }
+        view.onLayout = { [weak self] animated in self?.layout(animated: animated) }
         // Nur für Prüfungen: Verdeckt zeichnet das Widget nicht und ließe sich nicht testen.
         if CommandLine.arguments.contains("--widget-oben") { panel.level = .floating }
         panel.contentView = view
@@ -277,17 +316,36 @@ final class WidgetController: NSObject {
         panel?.orderOut(nil)
         panel = nil
         view = nil
+        goal = nil
     }
 
     /// Die linke obere Ecke bleibt fest, das Widget wächst nach unten.
-    func layout() {
+    func layout(animated: Bool = false) {
         guard let panel, let view else { return }
         let size = view.preferredSize
         func frame(_ p: NSPoint) -> NSRect { NSRect(x: p.x, y: p.y - size.height, width: size.width, height: size.height) }
-        var target = frame(Prefs.shared.widgetTopLeft ?? defaultTopLeft)
+        // Wird es gerade verschoben, gilt die Stelle, an der es jetzt ist.
+        let moving = view.isMoving ? NSPoint(x: panel.frame.minX, y: panel.frame.maxY) : nil
+        var target = frame(moving ?? Prefs.shared.widgetTopLeft ?? defaultTopLeft)
         // Liegt die gemerkte Stelle auf keinem Bildschirm mehr, zurück an die Standardstelle.
         if !NSScreen.screens.contains(where: { $0.frame.intersects(target) }) { target = frame(defaultTopLeft) }
-        if panel.frame != target { panel.setFrame(target, display: true) }
+        guard (goal ?? panel.frame) != target else { return }
+        let smooth = animated && self.animated && moving == nil && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Läuft noch eine Bewegung, muss auch ein sofortiger Wechsel über sie gehen, sonst liefe sie danach weiter.
+        guard smooth || goal != nil else { return panel.setFrame(target, display: true) }
+        goal = target
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = smooth ? 0.24 * view.list.slowdown : 0
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(target, display: true)
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.goal == target else { return }
+                self.goal = nil
+                // Zwischendurch verschoben oder abgelöst: zum Schluss stimmt die Größe auf jeden Fall.
+                if self.view?.isMoving != true { self.layout() }
+            }
+        })
     }
 
     /// Etwas eingerückt, damit links Platz für Ordner und andere Widgets bleibt.

@@ -12,9 +12,9 @@ import Testing
             #expect(Period.week.title(today: today, offset: 1) == "KW 53 · 28. Dezember 2026 – 3. Januar 2027")
             #expect(Period.quarter.title(today: today, offset: 0) == "4. Quartal 2026")
             #expect(Project(title: "a", since: "2026-12-20").age(today: today) == "3 Tage")
-            #expect(PlanSummary.headline(DayPlan(day: today)) == "Noch nichts geplant")
+            #expect(ListItem.Section.past.title == "Vortage")
         }
-        #expect(PlanSummary.headline(DayPlan(day: today)) == "Nothing planned yet")
+        #expect(ListItem.Section.past.title == "Previous days")
     }
 
     @Test func fragenWechselnMit() {
