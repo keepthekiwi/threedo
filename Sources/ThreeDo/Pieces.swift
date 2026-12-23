@@ -1,0 +1,283 @@
+import AppKit
+import ThreeDoCore
+
+extension NSView {
+    /// Setzt den Rahmen und lässt die Ansicht weich dorthin gleiten. Gezeichnet wird dabei nichts, nur ihr Bild bewegt.
+    /// Mehrere Bewegungen kurz nacheinander addieren sich, deshalb springt auch beim Umkehren nichts.
+    func glide(to target: NSRect, duration: CFTimeInterval = 0.22) {
+        let delta = NSPoint(x: frame.minX - target.minX, y: frame.minY - target.minY)
+        frame = target
+        guard delta != .zero, let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let a = CABasicAnimation(keyPath: "position")
+        a.isAdditive = true
+        a.fromValue = delta
+        a.toValue = NSPoint.zero
+        a.duration = duration
+        a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(a, forKey: "gleiten-\(UUID().uuidString)")
+    }
+
+    /// Blendet die nächste Änderung des Inhalts weich über. Das übernimmt macOS, die App zeichnet nur einmal.
+    func fadeNextChange(duration: CFTimeInterval = 0.4) {
+        guard let layer else { return }
+        let transition = CATransition()
+        transition.type = .fade
+        transition.duration = duration
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(transition, forKey: "weicherWechsel")
+    }
+}
+
+/// Fenster, in denen sich Text eingeben lässt.
+class TypingPanel: NSPanel {
+    /// Die App hat keine Menüleiste, also auch kein Menü "Bearbeiten". Die üblichen Tastenkürzel gibt es deshalb hier.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        let action: Selector? = switch (flags, key) {
+        case (.command, "v"): #selector(NSText.paste(_:))
+        case (.command, "c"): #selector(NSText.copy(_:))
+        case (.command, "x"): #selector(NSText.cut(_:))
+        case (.command, "a"): #selector(NSText.selectAll(_:))
+        case (.command, "z"): Selector(("undo:"))
+        case ([.command, .shift], "z"): Selector(("redo:"))
+        default: nil
+        }
+        if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+/// Fenster von Insel und Widget: randlos, holt die App nie nach vorn. Die Tastatur nimmt es nur an,
+/// solange ein Todo eingegeben wird.
+class ToolPanel: TypingPanel {
+    var acceptsTyping = false
+
+    init(level: NSWindow.Level, behavior: NSWindow.CollectionBehavior) {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        collectionBehavior = behavior
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        isMovable = false
+        allowsToolTipsWhenApplicationIsInactive = true
+        appearance = NSAppearance(named: .darkAqua)
+        // Nach allen anderen Einstellungen setzen, weil manche davon die Ebene zurückstellen.
+        self.level = level
+    }
+
+    override var canBecomeKey: Bool { acceptsTyping }
+    override var canBecomeMain: Bool { false }
+
+    /// macOS schiebt Fenster sonst unter die Menüleiste.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+/// Kleine Teilansicht mit eigenem Bildspeicher: Ändert sich eine Zeile, wird nur sie neu gezeichnet.
+class PieceView: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { needsDisplay = true }
+    }
+
+    /// Mausereignisse gehen an die umgebende Ansicht.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Die Frage über der leeren Liste, höchstens drei Zeilen.
+final class QuestionView: PieceView {
+    private static let font = Theme.font(13, .semibold)
+    /// So breit ist die Liste in Insel und Widget mindestens.
+    private static let measure: CGFloat = 304
+    private(set) var height: CGFloat = 0
+    var text = "" {
+        didSet {
+            guard text != oldValue else { return }
+            height = min(QuestionView.height(of: text, width: Self.measure, font: Self.font), Draw.lineHeight(Self.font) * 3)
+            fadeNextChange(duration: 0.25)
+            needsDisplay = true
+        }
+    }
+
+    static func height(of text: String, width: CGFloat, font: NSFont) -> CGFloat {
+        ceil((text as NSString).boundingRect(with: NSSize(width: width, height: 1000), options: [.usesLineFragmentOrigin], attributes: [.font: font]).height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (text as NSString).draw(with: NSRect(x: 0, y: 0, width: Self.measure, height: height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                attributes: [.font: Self.font, .foregroundColor: Theme.textPrimary])
+    }
+}
+
+/// Eine Zeile der Liste.
+final class ItemView: PieceView {
+    static let titleX: CGFloat = 36
+    /// Breite der Fläche am rechten Rand, auf der beim Überfahren das (x) zum Löschen steht.
+    static let closeWidth: CGFloat = 34
+    /// Platz für den Tag rechts neben einem Todo der Vortage.
+    static var dayWidth: CGFloat { Language.current == .english ? 76 : 64 }
+
+    /// Der laufende Tag, für das Alter der Projekte.
+    var today = "" {
+        didSet { if today != oldValue { needsDisplay = true } }
+    }
+    var item: ListItem? {
+        didSet {
+            guard item != oldValue else { return }
+            if case .todo(let new)? = item, case .todo(let old)? = oldValue, new.id == old.id, new.done != old.done || new.mark != old.mark { fadeNextChange() }
+            if case .past(let new)? = item, case .past(let old)? = oldValue, new.todo.id == old.todo.id { fadeNextChange() }
+            needsDisplay = true
+        }
+    }
+    var hovered = false {
+        didSet { if hovered != oldValue { needsDisplay = true } }
+    }
+    /// Die Maus steht auf dem (x).
+    var closeHot = false {
+        didSet { if closeHot != oldValue { needsDisplay = true } }
+    }
+    /// Die Zeile wird gerade gezogen: angehoben dargestellt und über den anderen.
+    var lifted = false {
+        didSet {
+            guard lifted != oldValue else { return }
+            layer?.zPosition = lifted ? 1 : 0
+            needsDisplay = true
+        }
+    }
+    /// Über der Zeile liegt gerade das Eingabefeld: Der Text wird nicht gezeichnet.
+    var editing = false {
+        didSet { if editing != oldValue { needsDisplay = true } }
+    }
+
+    private var isSection: Bool {
+        if case .section? = item { return true }
+        return false
+    }
+
+    /// Zeichnet beim Überfahren das (x) und gibt zurück, wie viel Platz dem Text bleibt.
+    private func drawClose(_ title: NSRect) -> NSRect {
+        guard hovered, !lifted else { return title }
+        let close = CGPoint(x: bounds.maxX - Self.closeWidth / 2, y: bounds.midY)
+        if closeHot { Draw.disc(center: close, diameter: 20, color: Theme.border) }
+        Draw.symbol("xmark", in: NSRect(x: close.x - 8, y: close.y - 8, width: 16, height: 16), pointSize: 9,
+                    color: closeHot ? Theme.textPrimary : Theme.textSecondary)
+        return NSRect(x: title.minX, y: title.minY, width: bounds.width - Self.closeWidth - title.minX, height: title.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let item else { return }
+        let b = bounds
+        let mark = CGPoint(x: b.minX + 18, y: b.midY)
+        let title = NSRect(x: Self.titleX, y: 0, width: b.width - Self.titleX - 12, height: b.height)
+        if editing || lifted {
+            Draw.roundedFill(b, radius: 10, color: Theme.raised)
+        } else if hovered, !isSection {
+            Draw.roundedFill(b, radius: 10, color: Theme.hover)
+        }
+        if lifted {
+            let edge = NSBezierPath(roundedRect: b.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+            Theme.border.setStroke()
+            edge.stroke()
+        }
+        switch item {
+        case .todo(let todo):
+            Draw.todoMark(center: mark, done: todo.done, mark: todo.mark)
+            guard !editing else { return }
+            let title = drawClose(title)
+            Draw.text(todo.title, in: title, font: Theme.font(13, .medium),
+                      color: todo.done ? Theme.textSecondary : Theme.textPrimary, struck: todo.done)
+        case .add:
+            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.faint)
+            guard !editing else { return }
+            Draw.symbol("plus", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
+            Draw.text(L("New to-do", "Neues Todo"), in: title, font: Theme.font(13), color: Theme.textSecondary)
+        case .section(let section, let count, let open):
+            // Wie die Überschrift "Zusatz", dazu ein Pfeil. Zugeklappt steht dahinter, wie viele es sind.
+            let color = hovered ? Theme.textPrimary : Theme.textSecondary, font = Theme.font(11, .medium)
+            let text = section.title + (count > 0 && !open ? " · \(count)" : "")
+            Draw.text(text, in: NSRect(x: 8, y: 0, width: b.width - 16, height: b.height), font: font, color: color)
+            Draw.symbol(open ? "chevron.down" : "chevron.right", in: NSRect(x: 8 + Draw.width(text, font: font) + 5, y: 0, width: 10, height: b.height), pointSize: 8, color: color)
+        case .project(let project, let top):
+            Draw.disc(center: mark, diameter: top ? 9 : 5, color: top ? Theme.open : Theme.textSecondary)
+            guard !editing else { return }
+            // Beim Überfahren macht das Alter dem (x) Platz.
+            let age = project.age(today: today), font = Theme.font(11), showsAge = !hovered || lifted
+            var room = drawClose(title)
+            if showsAge {
+                Draw.text(age, in: title, font: font, color: Theme.textSecondary, alignment: .right)
+                room.size.width -= Draw.width(age, font: font) + 10
+            }
+            Draw.text(project.title, in: room, font: Theme.font(13), color: Theme.textPrimary)
+        case .peek:
+            Draw.symbol("chevron.compact.down", in: b, pointSize: 13, color: hovered ? Theme.textPrimary : Theme.textSecondary)
+        case .line:
+            Theme.border.setFill()
+            NSRect(x: 12, y: b.midY.rounded(), width: b.width - 24, height: 1).fill()
+        case .all(let count, let shown):
+            let text = shown ? L("Show fewer", "Weniger zeigen") : L("Show all \(count)", "Alle \(count) zeigen"), font = Theme.font(11, .medium), color = hovered ? Theme.textPrimary : Theme.open
+            Draw.symbol(shown ? "chevron.up" : "chevron.down", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: color)
+            Draw.text(text, in: title, font: font, color: color)
+        case .addProject(let above, let below):
+            Draw.symbol("plus", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
+            guard !editing else { return }
+            Draw.text(L("New project", "Neues Projekt"), in: title, font: Theme.font(13), color: Theme.textSecondary)
+            let more = [above > 0 ? "↑ \(above)" : nil, below > 0 ? "↓ \(below)" : nil].compactMap { $0 }.joined(separator: "   ")
+            if !more.isEmpty { Draw.text(more, in: title, font: Theme.font(11), color: Theme.textSecondary, alignment: .right) }
+        case .past(let past):
+            Draw.todoMark(center: mark, done: past.todo.done, color: Theme.late)
+            Draw.text(past.todo.title, in: NSRect(x: title.minX, y: 0, width: title.width - Self.dayWidth, height: b.height), font: Theme.font(13),
+                      color: past.todo.done ? Theme.textSecondary : Theme.textPrimary, struck: past.todo.done)
+            Draw.text(Days.brief(past.day), in: title, font: Theme.font(11), color: Theme.textSecondary, alignment: .right)
+        case .week(let text):
+            let font = Theme.font(10, .medium), x = 8 + Draw.width(text, font: font) + 8
+            Draw.text(text, in: NSRect(x: 8, y: 0, width: b.width - 16, height: b.height), font: font, color: Theme.textSecondary)
+            Theme.border.setFill()
+            NSRect(x: x, y: b.midY.rounded(), width: b.width - 12 - x, height: 1).fill()
+        case .more(let above, let below):
+            let more = [above > 0 ? "↑ \(above)" : nil, below > 0 ? "↓ \(below)" : nil].compactMap { $0 }.joined(separator: "   ")
+            Draw.text(more, in: title, font: Theme.font(11), color: Theme.textSecondary, alignment: .right)
+        case .free:
+            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: NSColor(white: 1, alpha: 0.12))
+        case .heading(let text):
+            Draw.text(text, in: NSRect(x: 8, y: 0, width: b.width - 16, height: b.height), font: Theme.font(11, .medium), color: Theme.textSecondary)
+        }
+    }
+}
+
+/// Eine Textzeile mit linkem und rechtem Teil, zum Beispiel "ThreeDo" und ein Hinweis.
+final class TextStripView: PieceView {
+    struct Part: Equatable {
+        var text: String
+        var weight: NSFont.Weight = .regular
+        var color: NSColor
+    }
+
+    var left: Part? { didSet { if left != oldValue { needsDisplay = true } } }
+    var right: Part? { didSet { if right != oldValue { needsDisplay = true } } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        var leftWidth = bounds.width
+        if let right, !right.text.isEmpty {
+            let font = Theme.font(12, right.weight)
+            Draw.text(right.text, in: bounds, font: font, color: right.color, alignment: .right)
+            leftWidth -= Draw.width(right.text, font: font) + 10
+        }
+        if let left {
+            Draw.text(left.text, in: NSRect(x: 0, y: 0, width: leftWidth, height: bounds.height),
+                      font: Theme.font(12, left.weight), color: left.color)
+        }
+    }
+}

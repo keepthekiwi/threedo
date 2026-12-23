@@ -1,0 +1,7 @@
+# Zwischenstände des Swift-Compilers
+.build/
+
+# Gebaute Apps, entstehen neu mit scripts/build-app.sh
+build/
+
+.DS_Store

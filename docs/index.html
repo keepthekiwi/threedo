@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThreeDo: three things a day, on your Mac</title>
+<meta name="description" content="ThreeDo is a small, free focus tool for the Mac. You pick three to-dos for today, and a new one only fits once one is done. No account, no network, open source.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 27 16 5l13 22z' fill='%2330D158' stroke='%2330D158' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --sky: #c9def6; --sky-deep: #a9c9ee; --ink: #0f2440; --ink-soft: #35506f; --paper: #f4f9ff;
+  --open: #64b5ff; --done: #30d158; --late: #bf5af2; --link: #0a4fa3;
+  --round: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --text: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; background: var(--sky); }
+body { margin: 0; color: var(--ink); font: 400 1.125rem/1.6 var(--text); background: var(--sky); overflow-x: hidden; }
+html[data-lang="en"] [lang="de"], html[data-lang="de"] [lang="en"] { display: none !important; }
+img { max-width: 100%; height: auto; display: block; }
+a { color: var(--link); text-underline-offset: .18em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 6px; }
+.wrap { width: min(1120px, 100% - 3rem); margin-inline: auto; }
+h1, h2, h3 { font-family: var(--round); line-height: 1.05; text-wrap: balance; margin: 0; letter-spacing: -.02em; }
+h1 { font-size: clamp(3rem, 7.4vw, 6rem); font-weight: 800; }
+h2 { font-size: clamp(2.1rem, 4.6vw, 3.6rem); font-weight: 800; }
+h3 { font-size: 1.55rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
+p { margin: 0; max-width: 58ch; text-wrap: pretty; }
+p + p { margin-top: 1em; }
+
+/* Menüleiste */
+.bar { position: relative; z-index: 3; height: 44px; background: rgb(255 255 255 / .42); font-size: .95rem; }
+.bar .wrap { display: flex; align-items: center; gap: 1.5rem; height: 100%; }
+.bar strong { font-family: var(--round); }
+.bar a { color: inherit; text-decoration: none; }
+.bar a:hover { text-decoration: underline; }
+.lang { margin-left: .4rem; display: flex; gap: .25rem; }
+.lang button { font: inherit; color: inherit; background: none; border: 0; border-radius: 7px; padding: .3rem .65rem; cursor: pointer; min-height: 32px; }
+.lang button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+
+/* Kopf */
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 410px); gap: 4rem; align-items: start; }
+.hero-text { padding: clamp(3rem, 8vw, 6.5rem) 0 clamp(4rem, 8vw, 7rem); }
+.lead { font-size: 1.32rem; line-height: 1.5; margin-top: 1.6rem; max-width: 34ch; }
+.actions { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: center; margin-top: 2.2rem; }
+.button { display: inline-block; font: 700 1.1rem var(--round); background: var(--ink); color: #fff; text-decoration: none; padding: 1rem 1.6rem; border-radius: 14px; }
+.button:hover { background: #1c3b63; }
+.small { font-size: 1rem; color: var(--ink-soft); margin-top: 1.2rem; }
+
+/* Insel zum Ausprobieren, hängt am oberen Rand */
+.island { position: relative; margin-top: -44px; z-index: 4; background: #000; color: #fff; border-radius: 0 0 30px 30px; padding: 0 14px 18px; font: 500 1.02rem/1.3 var(--text); min-height: 330px; }
+.island header { display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 10px; font-size: .95rem; }
+.island header span:last-child { color: #a0a0a8; }
+.island ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.row { display: flex; gap: 14px; align-items: center; width: 100%; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.row:hover { background: rgb(255 255 255 / .08); }
+.row .o { flex: none; width: 21px; height: 21px; border-radius: 50%; border: 2.5px solid var(--open); display: grid; place-items: center; }
+.row[aria-pressed="true"] { color: #98989f; }
+.row[aria-pressed="true"] .t { text-decoration: line-through; }
+.row[aria-pressed="true"] .o { background: var(--done); border-color: var(--done); }
+.row .o svg { width: 13px; height: 13px; opacity: 0; }
+.row[aria-pressed="true"] .o svg { opacity: 1; }
+.row.new { color: #98989f; }
+.row.new .o { border-color: #55555b; color: #98989f; font: 600 14px/1 var(--text); }
+.extra { color: #98989f; font-size: .88rem; padding: 8px 10px 2px; }
+.island .hint { padding: 12px 10px 0; font-size: .92rem; color: #a0a0a8; font-weight: 400; min-height: 3.4em; }
+.island .again { color: var(--open); background: none; border: 0; font: inherit; padding: 4px 0; cursor: pointer; text-decoration: underline; }
+.stage { position: absolute; inset: 44px 0 0; pointer-events: none; opacity: 0; transition: opacity .25s; background: rgb(0 0 0 / .84); border-radius: 0 0 30px 30px; display: grid; place-items: center; }
+.stage.on { opacity: 1; }
+.stage svg { width: 72%; overflow: visible; }
+.stage path { stroke-linejoin: round; stroke-width: 2.4; transform-box: fill-box; transform-origin: center; opacity: 0; }
+.stage.on path { animation: land .5s cubic-bezier(.2, .9, .3, 1.15) both; animation-delay: calc(var(--i) * 1ms); }
+.stage.lit path { fill: var(--done) !important; stroke: var(--done) !important; transition: fill .35s, stroke .35s; }
+.stage.lit path.down { fill: #25a045 !important; stroke: #25a045 !important; }
+@keyframes land { from { opacity: 0; transform: translate(-90px, -60px) rotate(-200deg) scale(.3); } 60% { opacity: 1; } to { opacity: 1; transform: none; } }
+
+/* Das Problem */
+.problem { background: var(--ink); color: #e8f1fc; padding: clamp(4rem, 9vw, 7.5rem) 0; }
+.problem .wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; align-items: center; }
+.problem p { margin-top: 1.5rem; }
+.field { width: 100%; overflow: visible; }
+.field path { stroke-linejoin: round; stroke-width: 2; stroke: #5f7ea3; fill: #5f7ea3; transition: fill 1.1s, stroke 1.1s, opacity 1.1s; transition-delay: calc(var(--i) * 9ms); }
+.field.calm path { fill: transparent; stroke: #35506f; }
+.field.calm path.pick { fill: var(--open); stroke: var(--open); }
+
+/* Regel */
+.rule { padding: clamp(4rem, 9vw, 7.5rem) 0; }
+.rule .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4rem; }
+.rule dl { margin: 0; display: grid; gap: 1.7rem; }
+.rule dt { font: 700 1.35rem/1.25 var(--round); }
+.rule dd { margin: .3rem 0 0; color: var(--ink-soft); max-width: 52ch; }
+
+/* Funktionen */
+.features { background: var(--paper); padding: clamp(4rem, 9vw, 7.5rem) 0; }
+.features > .wrap > h2 { max-width: 14ch; }
+.f { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 2rem 4.5rem; align-items: center; margin-top: clamp(3.5rem, 8vw, 6.5rem); }
+.f.flip > :first-child { order: 2; }
+.f p { margin-top: .8rem; color: var(--ink-soft); }
+.shot { display: flex; justify-content: center; align-items: flex-start; gap: 1.2rem; }
+.shot.desk { background: var(--sky-deep); border-radius: 26px; padding: 2.4rem 1.6rem; align-items: center; flex-wrap: wrap; }
+.shot.top { background: var(--sky-deep); border-radius: 26px; padding: 0 1.6rem 2.4rem; }
+.closed { gap: 2.2rem; flex-wrap: wrap; }
+.closed img { width: auto; }
+.closed img:first-child { height: 72px; }
+.closed img:last-child { height: 45px; }
+
+/* Technik und Einrichten */
+.plain { padding: clamp(4rem, 9vw, 7.5rem) 0 0; }
+.plain:last-of-type { padding-bottom: clamp(4rem, 9vw, 7.5rem); }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem 4rem; margin-top: 2.4rem; }
+table { border-collapse: collapse; width: 100%; font-size: 1.05rem; }
+th, td { text-align: left; vertical-align: top; padding: .75rem 1rem .75rem 0; border-top: 1px solid rgb(15 36 64 / .22); }
+th { font-weight: 600; width: 34%; }
+ol { margin: 0; padding-left: 1.4rem; display: grid; gap: .9rem; }
+ol li::marker { font-weight: 700; }
+pre { margin: 1.2rem 0 0; background: var(--ink); color: #e8f1fc; border-radius: 14px; padding: 1.1rem 1.3rem; font: .95rem/1.6 ui-monospace, Menlo, monospace; overflow-x: auto; }
+.note { color: var(--ink-soft); margin-top: 1.2rem; }
+footer { background: var(--ink); color: #c5d6ea; padding: 2.6rem 0; font-size: 1rem; }
+footer .wrap { display: flex; flex-wrap: wrap; gap: .6rem 2rem; }
+footer a { color: #fff; }
+
+@media (max-width: 860px) {
+  .hero .wrap, .problem .wrap, .rule .wrap, .f, .two { grid-template-columns: minmax(0, 1fr); gap: 2.4rem; }
+  .hero .wrap { gap: 0; }
+  .island { order: -1; margin-top: 0; border-radius: 30px; margin-block: 1.2rem 0; }
+  .stage { border-radius: 0 0 30px 30px; }
+  .f.flip > :first-child { order: 0; }
+  .bar .hide { display: none; }
+  .lang { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .stage.on path { animation: none; opacity: 1; }
+  .field path { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<nav class="bar" aria-label="ThreeDo"><div class="wrap">
+  <strong>ThreeDo</strong>
+  <a class="hide" href="#features"><span lang="en">What it does</span><span lang="de">Funktionen</span></a>
+  <a class="hide" href="#install"><span lang="en">Install</span><span lang="de">Installieren</span></a>
+  <a class="hide" href="https://github.com/keepthekiwi/threedo">GitHub</a>
+  <div class="lang"><button type="button" data-set="en" aria-pressed="true">English</button><button type="button" data-set="de" aria-pressed="false">Deutsch</button></div>
+</div></nav>
+
+<main>
+<section class="hero"><div class="wrap">
+  <div class="hero-text">
+    <h1><span lang="en">Three things. That’s the day.</span><span lang="de">Drei Dinge. Das ist der Tag.</span></h1>
+    <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick three to-dos for today. A new one only fits once one is done.</span><span lang="de">ThreeDo ist ein kleines Fokus-Werkzeug für deinen Mac. Du wählst drei Todos für heute. Ein neues passt erst dazu, wenn eins erledigt ist.</span></p>
+    <div class="actions">
+      <a class="button" href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip"><span lang="en">Download for Mac</span><span lang="de">Für den Mac laden</span></a>
+      <a href="https://github.com/keepthekiwi/threedo"><span lang="en">View the source code</span><span lang="de">Quellcode ansehen</span></a>
+    </div>
+    <p class="small"><span lang="en">Free and open source. Needs macOS 14 or later.</span><span lang="de">Kostenlos und quelloffen. Braucht macOS 14 oder neuer.</span></p>
+  </div>
+
+  <div class="island" id="island">
+    <header><strong>ThreeDo</strong><span id="state" aria-live="polite"></span></header>
+    <ul id="rows"></ul>
+    <p class="hint" id="hint"></p>
+    <div class="stage" id="stage" aria-hidden="true"></div>
+  </div>
+</div></section>
+
+<section class="problem"><div class="wrap">
+  <div>
+    <h2><span lang="en">Your list is too long. Everyone’s is.</span><span lang="de">Deine Liste ist zu lang. So geht es allen.</span></h2>
+    <p><span lang="en">Most of us carry around dozens of to-dos. You work all day, check off a few, and in the evening the list is longer than in the morning.</span><span lang="de">Die meisten schleppen Dutzende Todos mit sich herum. Du arbeitest den ganzen Tag, hakst ein paar ab, und abends ist die Liste länger als am Morgen.</span></p>
+    <p><span lang="en">It is enough to focus on three. Choose them, do them, and it was a good day. That is all ThreeDo is for.</span><span lang="de">Es reicht, sich auf drei zu konzentrieren. Such sie aus, erledige sie, und es war ein guter Tag. Genau dafür ist ThreeDo da.</span></p>
+  </div>
+  <svg class="field calm" id="field" viewBox="0 0 520 380" role="img" aria-label="Many triangles, three of them stand out"></svg>
+</div></section>
+
+<section class="rule"><div class="wrap">
+  <h2><span lang="en">Not a to-do list. A decision.</span><span lang="de">Keine Todo-Liste. Eine Entscheidung.</span></h2>
+  <dl>
+    <div><dt><span lang="en">Three a day</span><span lang="de">Drei am Tag</span></dt>
+      <dd><span lang="en">You plan three. No setting raises that limit.</span><span lang="de">Du planst drei. Keine Einstellung hebt diese Grenze auf.</span></dd></div>
+    <div><dt><span lang="en">Done one? Then you may add one</span><span lang="de">Eins erledigt? Dann darf eins dazu</span></dt>
+      <dd><span lang="en">It appears below as an extra, so your original three stay in sight.</span><span lang="de">Es steht als Zusatz darunter, damit deine ursprünglichen drei im Blick bleiben.</span></dd></div>
+    <div><dt><span lang="en">Every morning starts empty</span><span lang="de">Jeder Morgen beginnt leer</span></dt>
+      <dd><span lang="en">Nothing piles up. What you left open waits under “Previous days”, in case you still need it.</span><span lang="de">Nichts stapelt sich. Was offen blieb, wartet unter „Vortage“, falls du es noch brauchst.</span></dd></div>
+  </dl>
+</div></section>
+
+<section class="features" id="features"><div class="wrap">
+  <h2><span lang="en">Small on screen, clear in your head</span><span lang="de">Klein auf dem Bildschirm, klar im Kopf</span></h2>
+
+  <div class="f">
+    <div><h3><span lang="en">Your day is three triangles</span><span lang="de">Dein Tag sind drei Dreiecke</span></h3>
+      <p><span lang="en">They sit at the top of the screen, right next to the camera. Blue is open, green is done. Move the mouse there and your to-dos unfold.</span><span lang="de">Sie sitzen oben am Bildschirm, direkt neben der Kamera. Blau ist offen, Grün ist erledigt. Fährst du mit der Maus hin, klappen deine Todos auf.</span></p>
+      <p><span lang="en">Projects, previous days and settings stay hidden until you move further down.</span><span lang="de">Projekte, Vortage und Einstellungen bleiben verborgen, bis du weiter nach unten fährst.</span></p></div>
+    <div class="shot top"><img loading="lazy" data-img="projekte-ruhe" src="img/projekte-ruhe-en.webp" width="340" height="228" alt="ThreeDo unfolded: one to-do done, two open, one extra" data-de="ThreeDo aufgeklappt: ein Todo erledigt, zwei offen, ein Zusatz"></div>
+  </div>
+
+  <div class="f flip">
+    <div><h3><span lang="en">Finishing feels good</span><span lang="de">Fertig werden fühlt sich gut an</span></h3>
+      <p><span lang="en">Check off all three and small triangles build a big one, row by row. Step by step to something great. Then the three become one green shape with a check mark.</span><span lang="de">Hakst du alle drei ab, bauen kleine Dreiecke Reihe für Reihe ein großes. Schritt für Schritt zu etwas Großem. Danach werden die drei zu einer grünen Fläche mit Haken.</span></p></div>
+    <div class="shot top"><img loading="lazy" data-img="finale" src="img/finale-en.webp" width="340" height="228" alt="Animation: triangles assemble into one large triangle" data-de="Animation: Dreiecke setzen sich zu einem großen zusammen"></div>
+  </div>
+
+  <div class="f">
+    <div><h3><span lang="en">One thing in focus</span><span lang="de">Eine Sache im Fokus</span></h3>
+      <p><span lang="en">Right-click a to-do’s circle and it turns purple. Right-click again and the to-do stays pinned below the triangles, always in view.</span><span lang="de">Ein Rechtsklick auf den Kreis eines Todos färbt ihn lila. Noch einer, und das Todo steht dauerhaft unter den Dreiecken.</span></p>
+      <p><span lang="en">Every now and then ThreeDo checks. If one of your three is still open and you haven’t checked anything off since the last time, it asks one word: “Focus?” You choose how often, or turn it off.</span><span lang="de">Ab und zu schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es ein einziges Wort: „Fokus?“ Wie oft, bestimmst du, oder du schaltest es aus.</span></p></div>
+    <div class="shot top closed"><img loading="lazy" data-img="pin-ruhe" src="img/pin-ruhe-en.webp" width="188" height="72" alt="A to-do pinned below the triangles" data-de="Ein Todo steht unter den Dreiecken"><img loading="lazy" data-img="fokus-voll" src="img/fokus-voll-en.webp" width="99" height="45" alt="The question Focus? on a purple background" data-de="Die Frage Fokus? auf lila Fläche"></div>
+  </div>
+
+  <div class="f flip">
+    <div><h3><span lang="en">Look back without a guilty conscience</span><span lang="de">Zurückschauen ohne schlechtes Gewissen</span></h3>
+      <p><span lang="en">Every to-do becomes a triangle. See your week, month, quarter or year at a glance, or read it day by day. Something you finished later can still be checked off, and turns purple.</span><span lang="de">Jedes Todo wird zu einem Dreieck. So siehst du Woche, Monat, Quartal oder Jahr auf einen Blick, oder liest Tag für Tag nach. Später Erledigtes kannst du nachtragen, es wird lila.</span></p></div>
+    <div class="shot"><img loading="lazy" data-img="rueck-monat" src="img/rueck-monat-en.webp" width="600" height="540" alt="A month as a mosaic of green, blue and purple triangles" data-de="Ein Monat als Mosaik aus grünen, blauen und lila Dreiecken"></div>
+  </div>
+
+  <div class="f">
+    <div><h3><span lang="en">A place for everything that isn’t today</span><span lang="de">Ein Platz für alles, was nicht heute ist</span></h3>
+      <p><span lang="en">“Projects &amp; Next” holds what is coming up, sorted the way you like. It has no check marks. It is only there so your head doesn’t have to remember it.</span><span lang="de">„Projekte &amp; Next“ sammelt, was als Nächstes kommt, in deiner Reihenfolge. Abhaken kann man dort nichts. Es ist nur da, damit dein Kopf es sich nicht merken muss.</span></p></div>
+    <div class="shot top"><img loading="lazy" data-img="projekte-auf" src="img/projekte-auf-en.webp" width="340" height="436" alt="The list with Projects and Next opened" data-de="Die Liste mit aufgeklapptem Projekte &amp; Next"></div>
+  </div>
+
+  <div class="f flip">
+    <div><h3><span lang="en">On your desktop, too</span><span lang="de">Auch auf dem Schreibtisch</span></h3>
+      <p><span lang="en">One widget shows today’s to-dos, small or wide. The other shows your week, month or year in triangles. Drag them where you want them, or turn them off.</span><span lang="de">Ein Widget zeigt die Todos von heute, klein oder breit. Das andere zeigt Woche, Monat oder Jahr als Dreiecke. Zieh sie, wohin du willst, oder schalte sie aus.</span></p></div>
+    <div class="shot desk"><img loading="lazy" data-img="voll-klein" src="img/voll-klein-en.webp" width="170" height="170" alt="Small widget with three open to-dos" data-de="Kleines Widget mit drei offenen Todos"><img loading="lazy" data-img="mini-2" src="img/mini-2-en.webp" width="170" height="170" alt="Triangles widget showing this month" data-de="Dreiecke-Widget mit diesem Monat"></div>
+  </div>
+
+  <div class="f">
+    <div><h3><span lang="en">A question to get you started</span><span lang="de">Eine Frage zum Anfangen</span></h3>
+      <p><span lang="en">While the list is empty, ThreeDo asks something like “Which 3 things are urgent?” You can add your own questions and remove the ones you don’t like.</span><span lang="de">Solange die Liste leer ist, fragt ThreeDo zum Beispiel: „Welche 3 Dinge sind dringend?“ Eigene Fragen kannst du ergänzen, andere entfernen.</span></p></div>
+    <div class="shot top"><img loading="lazy" data-img="leer-insel" src="img/leer-insel-en.webp" width="340" height="192" alt="Empty list with a question above it" data-de="Leere Liste mit einer Frage darüber"></div>
+  </div>
+</div></section>
+
+<section class="plain"><div class="wrap">
+  <h2><span lang="en">What stays on your Mac: everything</span><span lang="de">Was auf deinem Mac bleibt: alles</span></h2>
+  <p style="margin-top:1.4rem"><span lang="en">ThreeDo has no account, no tracking and no network access. It runs in Apple’s app sandbox without permission to go online or to open your other files. Your to-dos, projects and settings stay in one folder on your own disk.</span><span lang="de">ThreeDo hat kein Konto, kein Tracking und keinen Netzwerkzugriff. Es läuft in Apples App-Sandbox, ohne Erlaubnis, online zu gehen oder deine anderen Dateien zu öffnen. Deine Todos, Projekte und Einstellungen bleiben in einem Ordner auf deiner eigenen Festplatte.</span></p>
+</div></section>
+
+<section class="plain"><div class="wrap">
+  <h2><span lang="en">What you need</span><span lang="de">Was du brauchst</span></h2>
+  <table style="margin-top:2.2rem">
+    <tr><th scope="row"><span lang="en">Computer</span><span lang="de">Rechner</span></th><td><span lang="en">A Mac. There is no version for Windows, Linux, iPhone or iPad.</span><span lang="de">Ein Mac. Für Windows, Linux, iPhone oder iPad gibt es ThreeDo nicht.</span></td></tr>
+    <tr><th scope="row"><span lang="en">System</span><span lang="de">System</span></th><td><span lang="en">macOS 14 (Sonoma) or later. Tested so far on macOS 27.</span><span lang="de">macOS 14 (Sonoma) oder neuer. Getestet bisher auf macOS 27.</span></td></tr>
+    <tr><th scope="row"><span lang="en">Processor</span><span lang="de">Prozessor</span></th><td><span lang="en">Apple silicon or Intel. Intel is included but not tested.</span><span lang="de">Apple-Chip oder Intel. Intel ist dabei, aber nicht getestet.</span></td></tr>
+    <tr><th scope="row"><span lang="en">Screen</span><span lang="de">Bildschirm</span></th><td><span lang="en">With or without a notch. Without one, the triangles sit in the middle of the top edge.</span><span lang="de">Mit oder ohne Kamera-Aussparung. Ohne sitzen die Dreiecke in der Mitte des oberen Rands.</span></td></tr>
+    <tr><th scope="row"><span lang="en">Language</span><span lang="de">Sprache</span></th><td><span lang="en">English at first, German in the settings.</span><span lang="de">Englisch oder Deutsch, umschaltbar in den Einstellungen. Beim ersten Start ist es Englisch.</span></td></tr>
+  </table>
+</div></section>
+
+<section class="plain" id="install"><div class="wrap">
+  <h2><span lang="en">Install</span><span lang="de">Installieren</span></h2>
+  <div class="two">
+    <div><h3 style="margin-bottom:1.1rem"><span lang="en">Ready-made app</span><span lang="de">Fertige App</span></h3>
+      <ol>
+        <li><span lang="en"><a href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip">Download ThreeDo.zip</a>, unzip it and move ThreeDo to your Applications folder.</span><span lang="de"><a href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip">ThreeDo.zip laden</a>, entpacken und ThreeDo in den Ordner „Programme“ ziehen.</span></li>
+        <li><span lang="en">Open it. macOS will say it can’t check the app. Click “Done”.</span><span lang="de">Öffnen. macOS meldet, dass es die App nicht prüfen kann. Klick auf „Fertig“.</span></li>
+        <li><span lang="en">Within about an hour, open System Settings, then Privacy &amp; Security. Scroll down and click “Open Anyway”, confirm, and enter your login password. You only do this once per version.</span><span lang="de">Innerhalb etwa einer Stunde die Systemeinstellungen öffnen, dort „Datenschutz &amp; Sicherheit“. Nach unten scrollen, „Dennoch öffnen“ klicken, bestätigen und das Anmeldepasswort eingeben. Das ist nur einmal je Version nötig.</span></li>
+      </ol>
+      <p class="note"><span lang="en">The warning appears because ThreeDo has no Apple Developer ID and Apple has not checked it. That would take a paid developer account. Only open it if you trust the source. If you’d rather not, build it yourself.</span><span lang="de">Die Warnung kommt, weil ThreeDo keine Apple-Entwicklerkennung (Developer ID) hat und Apple es nicht geprüft hat. Dafür bräuchte es ein bezahltes Entwicklerkonto. Öffne es nur, wenn du der Quelle vertraust. Sonst bau es selbst.</span></p></div>
+    <div><h3><span lang="en">Build it yourself</span><span lang="de">Selbst bauen</span></h3>
+      <p style="margin-top:.8rem"><span lang="en">Needs Xcode 26 or later (Swift 6.2). Xcode 26.0 runs on macOS 15.6 or later, newer versions need a newer macOS. The script builds the app, puts it in the Applications folder of your home folder and opens it.</span><span lang="de">Braucht Xcode 26 oder neuer (Swift 6.2). Xcode 26.0 läuft ab macOS 15.6, neuere Fassungen brauchen ein neueres macOS. Das Skript baut die App, legt sie in den Ordner „Programme“ in deinem Benutzerordner und öffnet sie.</span></p>
+<pre>git clone https://github.com/keepthekiwi/threedo.git
+cd threedo
+scripts/install.sh</pre></div>
+  </div>
+</div></section>
+
+<section class="plain"><div class="wrap">
+  <h2><span lang="en">Free and open source</span><span lang="de">Kostenlos und quelloffen</span></h2>
+  <p style="margin-top:1.4rem"><span lang="en">ThreeDo is licensed under the GPL-3.0. You may use, study, change and share it. If you share it, changed or not, its source code has to be available under the same license.</span><span lang="de">ThreeDo steht unter der Lizenz GPL-3.0. Du darfst es nutzen, ansehen, ändern und weitergeben. Gibst du es weiter, verändert oder nicht, muss der Quellcode unter derselben Lizenz verfügbar sein.</span></p>
+  <p id="support" hidden><span lang="en">If ThreeDo helps you, you can <a data-support>support it with a donation</a>. It is voluntary and unlocks nothing.</span><span lang="de">Wenn ThreeDo dir hilft, kannst du es <a data-support>mit einer Spende unterstützen</a>. Das ist freiwillig und schaltet nichts frei.</span></p>
+  <p><span lang="en">Found a bug? <a href="https://github.com/keepthekiwi/threedo/issues">Report it on GitHub.</a></span><span lang="de">Fehler gefunden? <a href="https://github.com/keepthekiwi/threedo/issues">Auf GitHub melden.</a></span></p>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <span>ThreeDo</span>
+  <a href="https://github.com/keepthekiwi/threedo">GitHub</a>
+  <a href="https://github.com/keepthekiwi/threedo/blob/main/LICENSE"><span lang="en">License</span><span lang="de">Lizenz</span></a>
+  <span><span lang="en">This page sets no cookies and loads nothing from other sites.</span><span lang="de">Diese Seite setzt keine Cookies und lädt nichts von anderen Seiten.</span></span>
+</div></footer>
+<script src="page.js"></script>
+</body>
+</html>
