@@ -4,20 +4,24 @@ const $ = (id) => document.getElementById(id);
 const words = {
   en: {
     todos: ["Finish the proposal", "Pay the invoice", "Walk for 20 minutes"], extra: "Call the dentist", heading: "Extra", add: "New to-do",
-    done: "All done", open: (n) => `${n} still open`, again: "Start the day again",
+    done: "All done", open: (n) => `${n} still open`, again: "Start the day again", watch: "Watch again",
+    show: ["Pick three things for today.", "Then do them, one by one.", "All three done. That was the day."],
     hint: ["Try it: check off a to-do.", "There is room for one more. Or finish your three.", "The list is full. Finish something first.", "Keep going until your three are done.", "Your three are done. That was the day."],
     about: document.querySelector("meta[name=description]").content,
     title: "ThreeDo: three things a day, on your Mac", field: "Many triangles, three of them stand out",
   },
   de: {
     todos: ["Angebot fertig schreiben", "Rechnung überweisen", "20 Minuten spazieren"], extra: "Zahnarzt anrufen", heading: "Zusatz", add: "Neues Todo",
-    done: "Alles geschafft", open: (n) => `Noch ${n} offen`, again: "Tag neu beginnen",
+    done: "Alles geschafft", open: (n) => `Noch ${n} offen`, again: "Tag neu beginnen", watch: "Noch mal ansehen",
+    show: ["Such dir drei Dinge für heute aus.", "Dann eins nach dem anderen.", "Alle drei geschafft. Das war der Tag."],
     hint: ["Probier es aus: Hak ein Todo ab.", "Jetzt ist Platz für ein neues. Oder schaff deine drei.", "Die Liste ist voll. Erledige erst etwas.", "Weiter, bis deine drei geschafft sind.", "Deine drei sind geschafft. Das war der Tag."],
     about: "ThreeDo ist ein kleines, kostenloses Fokus-Werkzeug für den Mac. Du wählst drei Todos für heute, ein neues passt erst dazu, wenn eins erledigt ist. Kein Konto, kein Netzwerk, quelloffen.",
     title: "ThreeDo: drei Dinge am Tag, auf deinem Mac", field: "Viele Dreiecke, drei davon stechen hervor",
   },
 };
 let lang = "en", done = [false, false, false], extra = null, timers = [];
+/* While the island shows itself: the caption, how many to-dos are visible, the timers. */
+let show = null, shown = 3, steps = [], watched = false;
 
 /* The island: the same rule as in the app. */
 function row(text, pressed, onClick, isNew) {
@@ -37,15 +41,18 @@ function row(text, pressed, onClick, isNew) {
   return li;
 }
 
-function render(focus) {
-  const w = words[lang], list = $("rows"), open = done.filter((d) => !d).length + (extra === false ? 1 : 0);
+function render(focus, pop) {
+  const w = words[lang], list = $("rows"), island = $("island"), before = island.offsetHeight, open = done.filter((d) => !d).length + (extra === false ? 1 : 0);
   const all = done.every(Boolean);
   list.replaceChildren(...w.todos.map((t, i) => row(t, done[i], () => {
     done[i] = !done[i];
     render(i);
     if (done[i] && done.every(Boolean)) finale();
   })));
-  if (extra !== null || open < 3) {
+  [...list.children].forEach((li, i) => li.classList.toggle("wait", i >= shown));
+  if (pop !== undefined) list.children[pop].firstChild.classList.add("pop");
+  document.querySelectorAll("#mark path").forEach((p, i) => p.classList.toggle("ok", done[i]));
+  if (show === null && (extra !== null || open < 3)) {
     const h = document.createElement("li");
     h.className = "extra";
     h.textContent = w.heading;
@@ -55,17 +62,22 @@ function render(focus) {
       render(3);
     }));
   }
+  $("state").setAttribute("aria-live", show === null ? "polite" : "off");
   $("state").textContent = open === 0 ? w.done : open < 3 ? w.open(open) : "";
   const hint = $("hint");
-  hint.textContent = w.hint[all ? 4 : extra === null ? (open < 3 ? 1 : 0) : open >= 3 ? 2 : 3];
-  if (all) {
+  hint.textContent = show !== null ? w.show[show] : w.hint[all ? 4 : extra === null ? (open < 3 ? 1 : 0) : open >= 3 ? 2 : 3];
+  const button = (text, onClick) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "again";
-    b.textContent = w.again;
-    b.addEventListener("click", () => { reset(); render(0); });
+    b.textContent = text;
+    b.addEventListener("click", onClick);
     hint.append(" ", b);
-  }
+  };
+  if (show === null && all) button(w.again, () => { reset(); render(0); });
+  else if (show === null && watched && open === 3 && extra === null) button(w.watch, () => play());
+  const after = island.offsetHeight;
+  if (!calm && before && before !== after) island.animate([{ height: `${before}px` }, { height: `${after}px` }], { duration: 280, easing: "cubic-bezier(.3, .9, .3, 1)" });
   if (focus !== undefined) list.querySelectorAll("button")[focus]?.focus({ preventScroll: true });
 }
 
@@ -103,6 +115,59 @@ function finale() {
   timers = [setTimeout(() => stage.classList.add("lit"), calm ? 0 : 2900), setTimeout(() => { stage.className = "stage"; }, calm ? 1800 : 4400)];
 }
 
+/* The island shows a day by itself, once. Any click or key inside it hands over to the visitor. */
+function play() {
+  const island = $("island"), pointer = $("pointer");
+  const at = (ms, what) => steps.push(setTimeout(what, ms));
+  const moveTo = (i) => {
+    const box = island.getBoundingClientRect(), o = $("rows").children[i].querySelector(".o").getBoundingClientRect();
+    pointer.style.transform = `translate(${o.left - box.left + 9}px, ${o.top - box.top + 9}px)`;
+  };
+  const check = (i) => {
+    pointer.classList.add("down");
+    at(130, () => { pointer.classList.remove("down"); done[i] = true; render(undefined, i); });
+  };
+  endShow();
+  reset();
+  show = shown = 0;
+  island.classList.add("closed");
+  render();
+  pointer.style.transform = `translate(${island.offsetWidth * 0.7}px, ${island.offsetHeight - 30}px)`;
+  at(1100, () => island.classList.remove("closed"));
+  for (let i = 1; i <= 3; i++) at(1300 + i * 450, () => { shown = i; $("rows").children[i - 1].classList.remove("wait"); });
+  at(4000, () => { show = 1; render(); pointer.classList.add("on"); moveTo(0); });
+  at(4900, () => check(0));
+  at(5700, () => moveTo(1));
+  at(6500, () => check(1));
+  at(7300, () => moveTo(2));
+  at(8100, () => check(2));
+  at(8700, () => { show = 2; render(); pointer.classList.remove("on"); });
+  at(9400, finale);
+  at(14000, () => island.classList.add("closed"));
+  at(16200, () => { endShow(); watched = true; reset(); render(); });
+}
+function endShow() {
+  steps.forEach(clearTimeout);
+  steps = [];
+  show = null;
+  shown = 3;
+  $("island").classList.remove("closed");
+  $("pointer").classList.remove("on", "down");
+  $("rows").querySelectorAll(".wait").forEach((li) => li.classList.remove("wait"));
+}
+/* The rows stay in place, so the click that ends the show still counts. */
+function takeOver() {
+  if (show === null) return;
+  endShow();
+  watched = true;
+  timers.forEach(clearTimeout);
+  $("stage").className = "stage";
+  if (done.every(Boolean)) { reset(); render(); }
+  else $("hint").textContent = words[lang].hint[0];
+}
+for (const type of ["pointerdown", "focusin"]) $("island").addEventListener(type, takeOver, true);
+$("island").addEventListener("click", (e) => { if (show === null && !e.target.closest("button")) render(); });
+
 /* Many to-dos, three of them matter. */
 const field = $("field"), side = 52, step = side / 2 + 5, picks = [23, 42, 60];
 for (let r = 0; r < 7; r++) for (let c = 0; c < 15; c++) {
@@ -139,3 +204,13 @@ function setLanguage(to) {
 }
 for (const b of document.querySelectorAll("[data-set]")) b.addEventListener("click", () => setLanguage(b.dataset.set));
 setLanguage(new URLSearchParams(location.search).get("lang") === "de" ? "de" : "en");
+if (!calm && "IntersectionObserver" in window) {
+  $("island").classList.add("closed");
+  show = shown = 0;
+  render();
+  new IntersectionObserver((entries, observer) => {
+    if (!entries[0].isIntersecting) return;
+    observer.disconnect();
+    if (show !== null) play();
+  }, { threshold: 0.3 }).observe($("island"));
+}
