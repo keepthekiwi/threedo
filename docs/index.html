@@ -116,6 +116,15 @@ th { font-weight: 600; width: 34%; }
 ol { margin: 0; padding-left: 1.4rem; display: grid; gap: .9rem; }
 ol li::marker { font-weight: 700; }
 pre { margin: 1.2rem 0 0; background: var(--ink); color: #e8f1fc; border-radius: 14px; padding: 1.1rem 1.3rem; font: .95rem/1.6 ui-monospace, Menlo, monospace; overflow-x: auto; }
+.thanks { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 4rem; align-items: center; }
+.thanks svg { width: min(100%, 330px); justify-self: center; overflow: visible; }
+.thanks svg path { stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+.thanks .handle, .thanks .saucer, .thanks .steam path { fill: none; stroke: var(--ink); }
+.thanks .steam path { stroke: var(--ink-soft); opacity: .55; }
+.thanks:has(.button:hover) .steam, .thanks:has(.button:focus-visible) .steam { animation: steam 1.6s ease-in-out infinite alternate; }
+@keyframes steam { to { transform: translateY(-9px); opacity: .5; } }
+@media (prefers-reduced-motion: reduce) { .thanks .steam { animation: none !important; } }
+@media (max-width: 860px) { .thanks { grid-template-columns: minmax(0, 1fr); gap: 2.4rem; } .thanks svg { width: 190px; justify-self: start; } }
 .note { color: var(--ink-soft); margin-top: 1.2rem; }
 footer { background: var(--ink); color: #c5d6ea; padding: 2.6rem 0; font-size: 1rem; }
 footer .wrap { display: flex; flex-wrap: wrap; gap: .6rem 2rem; }
@@ -270,10 +279,25 @@ scripts/install.sh</pre></div>
   </div>
 </div></section>
 
+<section class="plain" id="thanks"><div class="wrap thanks">
+  <svg viewBox="0 0 220 190" role="img" aria-label="Coffee cup made of three triangles" data-de="Kaffeetasse aus drei Dreiecken">
+    <g class="steam"><path d="M66 52q-9-11 0-22t0-22"/><path d="M96 52q-9-11 0-22t0-22"/><path d="M126 52q-9-11 0-22t0-22"/></g>
+    <path class="handle" d="M165 82h12a22 22 0 0 1 0 44h-37"/>
+    <g class="cup"><path fill="#64b5ff" stroke="#64b5ff" d="M12 70h78l-39 68z"/><path fill="#30d158" stroke="#30d158" d="M96 74l39 68H57z"/><path fill="#bf5af2" stroke="#bf5af2" d="M102 70h78l-39 68z"/></g>
+    <path class="saucer" d="M40 166h112"/>
+  </svg>
+  <div>
+    <h2><span lang="en">If ThreeDo helps you</span><span lang="de">Wenn ThreeDo dir hilft</span></h2>
+    <p style="margin-top:1.4rem"><span lang="en">ThreeDo costs nothing, and you don’t owe anything for it. If it makes your days a little calmer and you feel like saying thanks, you can treat me to a coffee.</span><span lang="de">ThreeDo kostet nichts, und du bist mir nichts schuldig. Wenn es deine Tage etwas ruhiger macht und du Danke sagen magst, kannst du mir einen Kaffee spendieren.</span></p>
+    <p class="actions"><a class="button" href="https://paypal.me/keepthekiwi" rel="noopener"><span lang="en">Treat me to a coffee</span><span lang="de">Kaffee spendieren</span></a>
+      <a href="https://github.com/keepthekiwi/threedo"><span lang="en">Or leave a star on GitHub</span><span lang="de">Oder einen Stern auf GitHub dalassen</span></a></p>
+    <p class="small"><span lang="en">The button opens PayPal, and you choose the amount. It is a personal thank-you, not a tax-deductible donation. The app is the same for everyone, with or without a coffee.</span><span lang="de">Der Knopf öffnet PayPal, den Betrag bestimmst du. Es ist ein persönliches Dankeschön, keine steuerlich absetzbare Spende. Die App ist für alle gleich, mit oder ohne Kaffee.</span></p>
+  </div>
+</div></section>
+
 <section class="plain"><div class="wrap">
   <h2><span lang="en">Free and open source</span><span lang="de">Kostenlos und quelloffen</span></h2>
   <p style="margin-top:1.4rem"><span lang="en">ThreeDo is licensed under the GPL-3.0. You may use, study, change and share it. If you share it, changed or not, its source code has to be available under the same license.</span><span lang="de">ThreeDo steht unter der Lizenz GPL-3.0. Du darfst es nutzen, ansehen, ändern und weitergeben. Gibst du es weiter, verändert oder nicht, muss der Quellcode unter derselben Lizenz verfügbar sein.</span></p>
-  <p id="support" hidden><span lang="en">If ThreeDo helps you, you can <a data-support>support it with a donation</a>. It is voluntary and unlocks nothing.</span><span lang="de">Wenn ThreeDo dir hilft, kannst du es <a data-support>mit einer Spende unterstützen</a>. Das ist freiwillig und schaltet nichts frei.</span></p>
   <p><span lang="en">Found a bug? <a href="https://github.com/keepthekiwi/threedo/issues">Report it on GitHub.</a></span><span lang="de">Fehler gefunden? <a href="https://github.com/keepthekiwi/threedo/issues">Auf GitHub melden.</a></span></p>
 </div></section>
 </main>
@@ -282,6 +306,7 @@ scripts/install.sh</pre></div>
   <span>ThreeDo</span>
   <a href="https://github.com/keepthekiwi/threedo">GitHub</a>
   <a href="https://github.com/keepthekiwi/threedo/blob/main/LICENSE"><span lang="en">License</span><span lang="de">Lizenz</span></a>
+  <a href="#thanks"><span lang="en">Say thanks</span><span lang="de">Danke sagen</span></a>
   <span><span lang="en">This page sets no cookies and loads nothing from other sites.</span><span lang="de">Diese Seite setzt keine Cookies und lädt nichts von anderen Seiten.</span></span>
 </div></footer>
 <script src="page.js"></script>

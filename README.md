@@ -57,6 +57,10 @@ ThreeDo runs in the macOS app sandbox without any further entitlement: no networ
 
 Swift and AppKit, no dependencies. `scripts/check.sh` runs all checks: rules, user interface, sandbox, memory, leaks and CPU time. While it runs, a test version takes over the keyboard for a moment. Code comments and the output of the checks are in German.
 
+## Say thanks
+
+ThreeDo costs nothing, and you don’t owe anything for it. If it makes your days a little calmer and you feel like it, you can [treat me to a coffee](https://paypal.me/keepthekiwi) through PayPal. A star here on GitHub makes me happy too. The app is the same for everyone. It is a personal thank-you, not a tax-deductible donation.
+
 ## License
 
 Copyright (C) 2026 keepthekiwi
