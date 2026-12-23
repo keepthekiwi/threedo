@@ -67,7 +67,7 @@ p + p { margin-top: 1em; }
 .island { position: relative; margin-top: -44px; z-index: 4; background: #000; color: #fff; border-radius: 0 0 30px 30px; padding: 0 14px 18px; font: 500 1.02rem/1.3 var(--text); clip-path: inset(0 0 0 0 round 0 0 30px 30px); transition: clip-path .55s cubic-bezier(.3, .9, .3, 1); }
 .island.closed { clip-path: inset(0 calc(50% - 66px) calc(100% - 44px) calc(50% - 66px) round 0 0 18px 18px); cursor: pointer; }
 .island header { display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 10px; font-size: .95rem; }
-.island header span:last-child { color: #a0a0a8; }
+.island header #state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .island ul { list-style: none; margin: 4px 0 0; padding: 0; }
 .row { display: flex; gap: 14px; align-items: center; width: 100%; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .row:hover { background: rgb(255 255 255 / .08); }
@@ -228,7 +228,7 @@ footer a { color: #fff; }
 <main>
 <section class="hero"><div class="wrap">
   <div class="hero-text">
-    <h1><span lang="en">Three tasks. One&nbsp;day. <span class="line">That’s how you move forward.</span></span><span lang="de">Drei Aufgaben. Ein&nbsp;Tag. <span class="line">So kommst du voran.</span></span></h1>
+    <h1><span lang="en"><span class="line">Three Tasks.</span> <span class="line">One Day.</span> <span class="line">That’s it.</span></span><span lang="de"><span class="line">Drei Aufgaben.</span> <span class="line">Ein Tag.</span> <span class="line">Voller Fokus.</span></span></h1>
     <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick MAX three to-dos for today. The rest can wait.</span><span lang="de">ThreeDo ist ein kleines Fokus-Tool für deinen Mac. Du wählst MAXIMAL drei Todos für heute. Der Rest kann warten.</span></p>
     <div class="actions">
       <a class="button" href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip"><span lang="en">Download for Mac</span><span lang="de">Für den Mac laden</span></a>

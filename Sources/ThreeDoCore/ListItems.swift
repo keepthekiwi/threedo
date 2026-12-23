@@ -129,13 +129,3 @@ public enum Slot: Equatable, Sendable {
         return slots + Array(repeating: .free, count: DayPlan.limit - slots.count) + plan.extras.filter { !$0.done }.map(slot)
     }
 }
-
-/// Kurze Texte über den Stand des Tages.
-public enum PlanSummary {
-    public static func headline(_ plan: DayPlan) -> String {
-        if plan.todos.isEmpty { return L("Nothing planned yet", "Noch nichts geplant") }
-        if plan.openCount == 0 { return L("All done", "Alles geschafft") }
-        // Bei drei offenen steht dort nichts: Die Liste sagt schon alles.
-        return !plan.isFull ? L("\(plan.openCount) still open", "Noch \(plan.openCount) offen") : ""
-    }
-}

@@ -52,6 +52,8 @@ class TypingPanel: NSPanel {
 /// solange ein Todo eingegeben wird.
 class ToolPanel: TypingPanel {
     var acceptsTyping = false
+    /// Nur für Prüfungen: Die Widgets rechnen auch mit, wenn gerade ein anderes Fenster oder eine App im Vollbild sie verdeckt.
+    static let ignoresOcclusion = CommandLine.arguments.contains("--auch-verdeckt")
 
     init(level: NSWindow.Level, behavior: NSWindow.CollectionBehavior) {
         super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
@@ -73,6 +75,14 @@ class ToolPanel: TypingPanel {
 
     /// macOS schiebt Fenster sonst unter die Menüleiste.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+extension NSView {
+    /// Die Maus steht gerade auf dieser Ansicht, und kein anderes Fenster liegt darüber.
+    var mouseIsOver: Bool {
+        guard let window, visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) else { return false }
+        return NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
+    }
 }
 
 /// Kleine Teilansicht mit eigenem Bildspeicher: Ändert sich eine Zeile, wird nur sie neu gezeichnet.

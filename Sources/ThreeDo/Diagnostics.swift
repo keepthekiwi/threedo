@@ -82,6 +82,7 @@ extension AppDelegate {
     private func slowCelebration() {
         guard let view = island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
         Celebration.slowdown = 4
+        view.staysOpen = true
         print("fenster \(id)")
         fflush(stdout)
         for i in 0..<2 {
@@ -102,18 +103,19 @@ extension AppDelegate {
         later(36.5) { exit(0) }
     }
 
-    /// Der untere Teil der Insel erscheint und geht wieder, stark verlangsamt, um Einzelbilder aufzunehmen.
+    /// Der untere Teil von Insel und Widget erscheint und geht wieder, stark verlangsamt, um Einzelbilder aufzunehmen.
     private func slowLower() {
-        guard let view = island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
+        guard let view = island.viewForTesting, let id = view.window?.windowNumber, let tile = widget.viewForTesting else { exit(1) }
         replaceForTesting(Self.plan(Self.titles, done: [0], then: [Self.dentist]))
         view.staysOpen = true
         view.expandNow()
-        print("fenster \(id)")
+        print("fenster \(id) \(tile.window?.windowNumber ?? 0)")
         fflush(stdout)
         for i in 0..<2 {
             later(3 + Double(i) * 5) {
-                (view.slowdown, view.list.slowdown) = (10, 10)
+                (view.slowdown, view.list.slowdown, tile.list.slowdown) = (10, 10, 10)
                 view.list.setLower(i == 0)
+                tile.list.setLower(i == 0)
                 print("start \(i)")
                 fflush(stdout)
             }
@@ -154,6 +156,8 @@ extension AppDelegate {
 
     /// Spielt die Bedienung mit künstlichen Mausereignissen durch, in Insel und Widget.
     private func selfTest() {
+        // Zeilenweise ausgeben: Nach einem Absturz ist so zu sehen, wie weit es kam.
+        setlinebuf(stdout)
         var failed = false
         func check(_ ok: Bool, _ text: String) {
             print((ok ? "ok     " : "FEHLER ") + text)
@@ -202,6 +206,8 @@ extension AppDelegate {
         // Die übrigen Prüfungen brauchen den unteren Teil sofort, das Erscheinen hat eine eigene.
         IslandView.showsLowerForTesting = true
         view.list.hidesLower = false
+        tile.list.hidesLower = false
+        widget.animated = false
         view.expandNow()
         for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
             check(list.shownForTesting == [.add, .free, .free, .section(.projects, count: 0, open: false), .section(.past, count: 0, open: false)], "\(name): Der leere Tag zeigt gleich beim ersten Start drei Plätze")
@@ -388,7 +394,7 @@ extension AppDelegate {
                 tile.onMoved?()
                 check(list.shownForTesting == list.items && shown() > lower, "Widget: Nach dem Verschieben trifft ein Klick das Projekt, das zu sehen ist (\(lower), \(shown()))")
                 Prefs.shared.widgetTopLeft = saved
-                tile.onLayout?()
+                tile.onLayout?(false)
             }
             list.openSection = nil
         }
@@ -496,6 +502,60 @@ extension AppDelegate {
         let four = rests(72)
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
         check(three && four && rests(62), "Insel: Ein offener Zusatz macht sie breiter, danach wird sie wieder schmal")
+        // Im Widget erscheint der untere Teil wie in der Insel erst mit der Maus. Ist die Maus ganz weg, klappt dort auch Aufgeklapptes zu, wie beim Schließen der Insel.
+        do {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            let list = tile.list
+            widget.animated = true
+            // Langsamer, damit die Zwischenschritte auch bei ausgelastetem Rechner zu sehen sind.
+            list.slowdown = 3
+            list.hidesLower = true
+            list.setLower(true)
+            list.setLower(false)
+            func event(_ type: NSEvent.EventType, _ y: CGFloat) -> NSEvent? {
+                type == .mouseMoved
+                    ? NSEvent.mouseEvent(with: type, location: list.convert(NSPoint(x: 60, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                                         windowNumber: list.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
+                    : NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: list.window?.windowNumber ?? 0,
+                                             context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)
+            }
+            func move(_ y: CGFloat) { if let e = event(.mouseMoved, y) { list.mouseMoved(with: e) } }
+            func leave() { if let e = event(.mouseExited, 0) { list.mouseExited(with: e); tile.mouseExited(with: e) } }
+            func frame() -> NSRect { list.window?.frame ?? .zero }
+            tile.invalidate()
+            let low = 38 + list.preferredHeight + 12
+            let quiet = list.items == list.todoItems + [.peek] && reached { frame().height == low }
+            let top = frame().maxY
+            move(list.rects()[3].midY)
+            var between = false
+            let shown = reached { between = between || (frame().height > low && frame().height < low + 46); return list.showsLower && frame().height == low + 46 }
+                && between && frame().maxY == top && list.shownForTesting.count == 5
+            check(quiet && shown, "Widget: Unter den Todos steht nur ein Pfeil, mit der Maus darauf erscheint der untere Teil (\(low), \(frame().height))")
+            clickRow(list, 4)
+            let past = list.openSection == .past
+            leave()
+            wait(0.5)
+            let waits = list.openSection == .past
+            let gone = reached { !list.showsLower && list.openSection == nil && frame().height == low } && frame().maxY == top
+            check(past && waits && gone, "Widget: Ist die Maus weg, stehen dort wieder nur die Todos")
+            move(list.rects()[3].midY)
+            _ = reached { list.showsLower }
+            _ = reached { frame().height == low + 46 }
+            clickRow(list, 3)
+            _ = reached { frame().height == 38 + list.preferredHeight + 12 }
+            clickRow(list, list.items.firstIndex { if case .addProject = $0 { true } else { false } } ?? 0)
+            let typing = list.editing == .newProject
+            leave()
+            wait(1.1)
+            let keeps = list.editing == .newProject && list.openSection == .projects
+            list.finishEditing(commit: false)
+            check(typing && keeps && reached { !list.showsLower && frame().height == low }, "Widget: Eine Eingabe hält den unteren Teil offen, danach geht er zu")
+            list.hidesLower = false
+            list.slowdown = 1
+            widget.animated = false
+            tile.invalidate()
+            _ = reached { frame().height == 38 + list.preferredHeight + 12 }
+        }
         replaceForTesting(kept)
         view.expandNow()
         click(view, view.gearPointForTesting)
@@ -636,6 +696,8 @@ extension AppDelegate {
         // Sprache: wechselt sofort überall, auch die mitgelieferten Fragen, und wieder zurück.
         func language(_ i: Int) {
             if let c = settings.languageForTesting { click(c, c.convert(NSPoint(x: c.rect(i).midX, y: c.bounds.midY), to: nil)) }
+            // Der Wechsel baut alles neu auf und kommt erst nach dem Klick dran. Ist der Rechner ausgelastet, dauert das.
+            _ = reached { Language.current == Language.allCases[i] }
             wait(0.1)
         }
         Prefs.shared.questions = Questions.standard()
@@ -648,6 +710,7 @@ extension AppDelegate {
               "Sprache: wechselt sofort, die mitgelieferten Fragen gehen mit, die Einstellungen bleiben offen")
         guard let view = island.viewForTesting, let tile = widget.viewForTesting else { print("FEHLER Insel oder Widget fehlt nach dem Sprachwechsel"); exit(1) }
         view.list.hidesLower = false
+        tile.list.hidesLower = false
         let questionsBefore = Prefs.shared.questions
         if let field = settings.newQuestionForTesting, let rows = settings.questionListForTesting {
             field.stringValue = " Was zählt heute? "
@@ -794,6 +857,7 @@ extension AppDelegate {
         Prefs.shared.trianglesPeriod = periodBefore
         triangles.enabled = false
         check(triangles.view == nil, "Dreiecke-Widget: lässt sich ausschalten")
+        print(failed ? "ENDE MIT FEHLERN" : "ENDE OHNE FEHLER")
         exit(failed ? 1 : 0)
     }
 
@@ -806,6 +870,7 @@ extension AppDelegate {
         }
         guard let view = island.viewForTesting, let tile = widget.viewForTesting else { exit(1) }
         view.animated = false
+        widget.animated = false
         let titles = Self.titles
         let states: [(String, DayPlan)] = [
             ("leer", Self.plan([])),
@@ -851,6 +916,8 @@ extension AppDelegate {
         picture("projekte-auf", view)
         view.list.hoverForTesting(nil)
         tile.wide = true
+        tile.list.setLower(true)
+        picture("widget-unten", tile)
         tile.list.openSection = .projects
         picture("projekte-widget", tile)
         do {

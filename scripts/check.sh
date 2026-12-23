@@ -15,10 +15,13 @@ scripts/build-app.sh test >build/bau.log 2>&1 || { cat build/bau.log; bad "Bau d
 APP=build/ThreeDoTest.app
 BIN="$APP/Contents/MacOS/ThreeDoTest"
 
-"$BIN" --selbsttest --widget-oben & P=$!
-( sleep 40; kill "$P" 2>/dev/null ) & W=$!
-wait "$P" && ok "Bedienung" || bad "Bedienung"
+"$BIN" --selbsttest --auch-verdeckt >build/bedienung.log 2>&1 & P=$!
+( sleep 60; kill "$P" 2>/dev/null ) & W=$!
+wait "$P"; ENDE=$?
 kill "$W" 2>/dev/null; wait "$W" 2>/dev/null
+cat build/bedienung.log
+# Der Endstand allein reicht nicht: Wird eine hängende Prüfung beendet, meldet macOS trotzdem Erfolg. Sie muss bis zum Schluss gekommen sein.
+if [ "$ENDE" = 0 ] && grep -q "^ENDE OHNE FEHLER" build/bedienung.log && ! grep -q "^FEHLER" build/bedienung.log; then ok "Bedienung"; else bad "Bedienung (Ende $ENDE)"; fi
 
 RIGHTS=$(codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -convert json -o - -)
 [ "$RIGHTS" = '{"com.apple.security.app-sandbox":true}' ] && ok "Sandbox an, keine weitere Berechtigung" || bad "Berechtigungen: $RIGHTS"

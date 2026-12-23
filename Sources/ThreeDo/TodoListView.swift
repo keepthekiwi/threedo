@@ -125,7 +125,14 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         perform(#selector(applyLower), with: nil, afterDelay: on ? 0.12 : 0.5)
     }
 
-    @objc private func applyLower() { setLower(lowerWanted) }
+    @objc private func applyLower() {
+        // Ändert das Fenster unter der ruhenden Maus seine Größe, meldet macOS manchmal ein Verlassen, das keines ist.
+        if !lowerWanted, mouseIsOver, let window, convert(window.mouseLocationOutsideOfEventStream, from: nil).y >= lowerTop {
+            lowerWanted = true
+            return
+        }
+        setLower(lowerWanted)
+    }
 
     func setLower(_ on: Bool) {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(applyLower), object: nil)
