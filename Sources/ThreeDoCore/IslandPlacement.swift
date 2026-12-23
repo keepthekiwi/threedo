@@ -18,4 +18,11 @@ public enum IslandPlacement {
         windows.filter { abs($0.maxY - screen.maxY) < 2 && $0.height <= restHeight && $0.width > 1 && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
             .map(\.maxX).max()
     }
+
+    /// Wie oben. Ist die Insel des Nachbarn gerade aufgeklappt, gilt der Rand von vorher, sonst rutschte ThreeDo dahinter.
+    public static func neighborMaxX(windows: [CGRect], screen: CGRect, last: CGFloat?) -> CGFloat? {
+        if let closed = neighborMaxX(windows: windows, screen: screen) { return closed }
+        let open = windows.contains { abs($0.maxY - screen.maxY) < 2 && $0.width > 1 && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+        return open ? last : nil
+    }
 }

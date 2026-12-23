@@ -572,6 +572,8 @@ final class IslandController {
 
     private var entries: [Entry] = []
     private let neighbor = Neighbor()
+    /// Rechter Rand des Nachbarn je Bildschirm, zuletzt im zugeklappten Zustand.
+    private var neighborEdges: [NSScreen: CGFloat] = [:]
     weak var actions: TodoActions?
 
     var plan = DayPlan(day: "") {
@@ -610,6 +612,7 @@ final class IslandController {
             e.panel.orderOut(nil)
         }
         entries.removeAll()
+        neighborEdges.removeAll()
         neighbor.enabled = enabled && followNeighbor
         guard enabled else { return }
         neighbor.measure()
@@ -655,8 +658,10 @@ final class IslandController {
     private func layout(_ panel: ToolPanel, _ view: IslandView, _ screen: NSScreen) {
         let size = view.preferredSize
         // Der linke Rand hängt nicht davon ab, ob Zusätze offen sind. So rückt nichts zur Seite, wenn einer dazukommt.
+        let edge = IslandPlacement.neighborMaxX(windows: neighbor.frames, screen: screen.frame, last: neighborEdges[screen])
+        neighborEdges[screen] = edge
         let base = IslandPlacement.x(width: IslandView.baseWidth, screen: screen.frame, notchMaxX: view.geometry.notchMaxX,
-                                     neighborMaxX: IslandPlacement.neighborMaxX(windows: neighbor.frames, screen: screen.frame))
+                                     neighborMaxX: edge)
         let rest = min(base, screen.frame.maxX - view.restWidth)
         // Aufgeklappt bleibt der linke Rand, wo die Dreiecke standen. Nur am Bildschirmrand rückt die Liste nach links.
         let anchor = panel.isVisible && panel.frame.width >= IslandView.width ? panel.frame.minX : rest

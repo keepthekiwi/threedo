@@ -315,6 +315,17 @@ private func plan(_ titles: String...) -> DayPlan {
         #expect(IslandPlacement.neighborMaxX(windows: [open, other], screen: screen) == nil)
     }
 
+    @Test func beimAufklappenDesNachbarnBleibtDerPlatz() {
+        let closed = CGRect(x: 650, y: 966, width: 300, height: 34)
+        let open = CGRect(x: 550, y: 600, width: 500, height: 400)
+        let last = IslandPlacement.neighborMaxX(windows: [closed], screen: screen, last: nil)
+        #expect(last == 950)
+        #expect(IslandPlacement.neighborMaxX(windows: [open], screen: screen, last: last) == 950)
+        #expect(IslandPlacement.neighborMaxX(windows: [open], screen: screen, last: nil) == nil)
+        // Ohne Nachbar rückt ThreeDo wieder an die Aussparung.
+        #expect(IslandPlacement.neighborMaxX(windows: [], screen: screen, last: last) == nil)
+    }
+
     @Test func ohneNachbarAnDerAussparungOderMittig() {
         #expect(IslandPlacement.x(width: 46, screen: screen, notchMaxX: 900, neighborMaxX: nil) == 906)
         #expect(IslandPlacement.x(width: 46, screen: screen, notchMaxX: nil, neighborMaxX: nil) == 777)

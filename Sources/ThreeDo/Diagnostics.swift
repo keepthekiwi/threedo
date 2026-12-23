@@ -656,7 +656,15 @@ extension AppDelegate {
         rename(id: plan.todos[1].id, to: "Ein Task mit längerem Namen für den Streifen")
         if let window = view.window, let screen = window.screen {
             func owner(_ x: CGFloat, _ y: CGFloat) -> Bool {
-                NSWindow.windowNumber(at: NSPoint(x: window.frame.minX + x, y: screen.frame.maxY - y), belowWindowWithWindowNumber: 0) == window.windowNumber
+                let point = NSPoint(x: window.frame.minX + x, y: screen.frame.maxY - y)
+                var top = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+                // Eine fremde Insel darüber zählt nicht, es geht um das, was unter ihr kommt.
+                while top > 0, top != window.windowNumber,
+                      let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(top)) as? [[CFString: Any]])?.first,
+                      let level = info[kCGWindowLayer] as? Int, level > window.level.rawValue {
+                    top = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: top)
+                }
+                return top == window.windowNumber
             }
             let h = view.geometry.barHeight
             check(view.tabWidthForTesting == bare.width && window.frame.minX == bare.minX && window.frame.width > bare.width + 100 && window.frame.height == h + 20,

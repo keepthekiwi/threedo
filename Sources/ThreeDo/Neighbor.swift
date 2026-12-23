@@ -20,20 +20,26 @@ final class Neighbor: NSObject {
     private var pid: pid_t?
     private var asleep = false
     private var timer: Timer?
+    private var apps: NSKeyValueObservation?
 
     override init() {
         super.init()
         guard bundleID != nil else { return }
         let center = NSWorkspace.shared.notificationCenter
-        center.addObserver(self, selector: #selector(appsChanged(_:)), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
-        center.addObserver(self, selector: #selector(appsChanged(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         center.addObserver(self, selector: #selector(screensSlept), name: NSWorkspace.screensDidSleepNotification, object: nil)
         center.addObserver(self, selector: #selector(screensWoke), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        // Für Apps ohne Dock-Symbol schickt macOS keine Meldung über Start und Ende. Die Liste der laufenden Apps enthält sie.
+        // Wichtig nach dem Anmelden: Da startet der Nachbar oft erst nach ThreeDo.
+        apps = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
+            Task { @MainActor in self?.appsChanged() }
+        }
     }
 
-    @objc private func appsChanged(_ note: Notification) {
-        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-        if let bundleID, app?.bundleIdentifier == bundleID { restart() }
+    private func appsChanged() {
+        if enabled, !asleep, neighborPID != pid { restart() }
+    }
+    private var neighborPID: pid_t? {
+        bundleID.flatMap { id in NSRunningApplication.runningApplications(withBundleIdentifier: id).first { !$0.isTerminated }?.processIdentifier }
     }
     @objc private func screensSlept() { asleep = true; restart() }
     @objc private func screensWoke() { asleep = false; restart() }
@@ -42,7 +48,7 @@ final class Neighbor: NSObject {
         timer?.invalidate()
         timer = nil
         if asleep { return }
-        pid = enabled ? bundleID.flatMap { id in NSRunningApplication.runningApplications(withBundleIdentifier: id).first { !$0.isTerminated }?.processIdentifier } : nil
+        pid = enabled ? neighborPID : nil
         measure()
         guard pid != nil else { return }
         let timer = Timer(timeInterval: 2, target: self, selector: #selector(measure), userInfo: nil, repeats: true)
