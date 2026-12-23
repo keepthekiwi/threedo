@@ -891,18 +891,19 @@ extension AppDelegate {
               "Dreiecke-Widget: wechselt den Zeitraum und zeigt dieselben Todos wie der Rückblick")
         // Die Mitte eines Dreiecks ist nur gefüllt, wenn das Todo erledigt ist.
         replaceForTesting(Self.plan(["a", "b", "c"], done: [1]))
-        let tileMosaic = mini.mosaic, states = Set(tileMosaic.items.map(\.todo.done))
-        let filled = tileMosaic.bitmapImageRepForCachingDisplay(in: tileMosaic.bounds).map { rep in
-            tileMosaic.cacheDisplay(in: tileMosaic.bounds, to: rep)
-            let scale = CGFloat(rep.pixelsWide) / tileMosaic.bounds.width
-            return tileMosaic.items.indices.map { i in
-                let c = tileMosaic.mosaic.corners(i), x = (c[0].x + c[1].x + c[2].x) / 3, y = (c[0].y + c[1].y + c[2].y) / 3
-                return (rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0) > 0.5
+        func fillsOnlyDone(_ view: MosaicView) -> Bool {
+            guard Set(view.items.map(\.todo.done)).count == 2, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return false }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+            return view.items.indices.allSatisfy { i in
+                let c = view.mosaic.corners(i), x = (c[0].x + c[1].x + c[2].x) / 3, y = (c[0].y + c[1].y + c[2].y) / 3
+                return ((rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0) > 0.5) == view.items[i].todo.done
             }
         }
-        check(states.count == 2 && filled == tileMosaic.items.map(\.todo.done), "Dreiecke-Widget: Offene Todos sind nur ein Rahmen, erledigte gefüllt")
+        check(fillsOnlyDone(mini.mosaic), "Dreiecke-Widget: Offene Todos sind nur ein Rahmen, erledigte gefüllt")
         click(mini, NSPoint(x: 85, y: 80))
         check(past.isOpen && past.viewForTesting?.mode == .triangles && past.viewForTesting?.period == .days, "Dreiecke-Widget: Klick öffnet den Rückblick im selben Zeitraum")
+        check(past.viewForTesting.map { fillsOnlyDone($0.mosaic) } == true, "Rückblick: Offene Todos sind nur ein Rahmen, erledigte gefüllt")
         past.close()
         Prefs.shared.trianglesPeriod = periodBefore
         triangles.enabled = false

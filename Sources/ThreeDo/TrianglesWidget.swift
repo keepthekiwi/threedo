@@ -29,7 +29,6 @@ final class TrianglesView: NSView {
         mosaic.maxSide = 26
         mosaic.emptyText = L("Still empty", "Noch leer")
         mosaic.isPassive = true
-        mosaic.outlinesOpen = true
         mosaic.onHover = { [weak self] _ in self?.needsDisplay = true }
         addSubview(mosaic)
         addSubview(choice)
@@ -73,7 +72,7 @@ final class TrianglesView: NSView {
         } else {
             Draw.text(period.label, in: line, font: Theme.font(12, .semibold), color: Theme.textSecondary)
             Draw.text("\(tally.done)", in: line, font: NSFont.monospacedDigitSystemFont(ofSize: 15, weight: .semibold), color: Theme.textPrimary, alignment: .right)
-            Draw.text(L("of \(tally.total) done", "von \(tally.total) erledigt"), in: line.offsetBy(dx: 0, dy: 15), font: Theme.font(10), color: Theme.textSecondary)
+            Draw.text(L("\(tally.done) of \(tally.total) done", "\(tally.done) von \(tally.total) erledigt"), in: line.offsetBy(dx: 0, dy: 15), font: Theme.font(10), color: Theme.textSecondary)
         }
     }
 

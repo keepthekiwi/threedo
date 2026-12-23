@@ -213,7 +213,7 @@ final class DaysView: NSView {
     var headingsForTesting: [String] { headings.map(\.text) }
 }
 
-/// Jedes Todo des Zeitraums ein Dreieck, das älteste links oben. Beim Überfahren treten die anderen Tage zurück.
+/// Jedes Todo des Zeitraums ein Dreieck, das älteste links oben: erledigt gefüllt, offen nur ein Rahmen. Beim Überfahren treten die anderen Tage zurück.
 final class MosaicView: NSView {
     struct Item: Equatable {
         let day: String
@@ -241,8 +241,6 @@ final class MosaicView: NSView {
     var emptyText = L("No to-dos in this period yet", "Noch keine Todos in diesem Zeitraum")
     /// Zeigt nur an: Klicks und Ziehen gehen an die umgebende Ansicht.
     var isPassive = false
-    /// Offene Todos nur als Rahmen, erledigte bleiben gefüllt.
-    var outlinesOpen = false
     var mosaic: Mosaic { Mosaic(count: items.count, in: bounds.size, maxSide: maxSide) }
 
     static func items(_ days: [DayPlan]) -> [Item] {
@@ -280,7 +278,7 @@ final class MosaicView: NSView {
         for (i, item) in items.enumerated() {
             let color = !item.todo.done ? Theme.open : item.todo.late ? Theme.late : Theme.done
             let corners = item.todo.extra ? m.smallCorners(i) : m.corners(i), shade = color.withAlphaComponent(day == nil || day == item.day ? 1 : 0.28)
-            if item.todo.done || !outlinesOpen {
+            if item.todo.done {
                 Draw.shape(corners, shade, line: m.line)
             } else {
                 // Dünner als die Linie der gefüllten, aber außen gleich groß: Die Ecken rücken um den Unterschied nach außen.
@@ -310,7 +308,7 @@ private final class DetailView: PieceView {
         guard let item else {
             var x: CGFloat = 0
             for (text, color) in [(L("Done", "Erledigt"), Theme.done), (L("Marked later", "Nachgetragen"), Theme.late), (L("Open", "Offen"), Theme.open)] {
-                Draw.shape([CGPoint(x: x + 1, y: 14.5), CGPoint(x: x + 6, y: 6), CGPoint(x: x + 11, y: 14.5)], color, line: 1.2)
+                Draw.shape([CGPoint(x: x + 1, y: 14.5), CGPoint(x: x + 6, y: 6), CGPoint(x: x + 11, y: 14.5)], color, filled: color != Theme.open, line: 1.2)
                 Draw.text(text, in: NSRect(x: x + 18, y: 0, width: 100, height: 20), font: Theme.font(12), color: Theme.textSecondary)
                 x += 18 + Draw.width(text, font: Theme.font(12)) + 20
             }
