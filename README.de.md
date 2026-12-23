@@ -59,7 +59,7 @@ Swift und AppKit, keine Abhängigkeiten. `scripts/check.sh` prüft alles: Regeln
 
 ## Danke sagen
 
-ThreeDo kostet nichts, und du bist mir nichts schuldig. Wenn es deine Tage etwas ruhiger macht und du magst, kannst du mir über PayPal [einen Kaffee spendieren](https://paypal.me/keepthekiwi). Auch über einen Stern hier auf GitHub freue ich mich. Die App ist für alle gleich. Es ist ein persönliches Dankeschön, keine steuerlich absetzbare Spende.
+ThreeDo kostet nichts, und du bist mir nichts schuldig. Wenn es deine Tage etwas ruhiger macht und du magst, kannst du mir über PayPal [einen Kaffee spendieren](https://paypal.me/keepthekiwi). Auch über einen Stern hier auf GitHub freue ich mich. Die App ist für alle gleich. Es ist ein persönliches Dankeschön.
 
 ## Lizenz
 

@@ -15,7 +15,7 @@ const words = {
     done: "Alles geschafft", open: (n) => `Noch ${n} offen`, again: "Tag neu beginnen", watch: "Noch mal ansehen",
     show: ["Such dir drei Dinge für heute aus.", "Dann eins nach dem anderen.", "Alle drei geschafft. Das war der Tag."],
     hint: ["Probier es aus: Hak ein Todo ab.", "Jetzt ist Platz für ein neues. Oder schaff deine drei.", "Die Liste ist voll. Erledige erst etwas.", "Weiter, bis deine drei geschafft sind.", "Deine drei sind geschafft. Das war der Tag."],
-    about: "ThreeDo ist ein kleines, kostenloses Fokus-Werkzeug für den Mac. Du wählst drei Todos für heute, ein neues passt erst dazu, wenn eins erledigt ist. Kein Konto, kein Netzwerk, quelloffen.",
+    about: "ThreeDo ist ein kleines, kostenloses Fokus-Werkzeug für den Mac. Du wählst drei Todos für heute, ein neues passt erst dazu, wenn eins erledigt ist. Kein Konto, kein Netzwerk, Open Source.",
     title: "ThreeDo: drei Dinge am Tag, auf deinem Mac", field: "Viele Dreiecke, drei davon stechen hervor",
   },
 };
@@ -183,6 +183,71 @@ if (!calm && "IntersectionObserver" in window) {
   }, { threshold: 0.45 }).observe(field);
 }
 
+/* A working day on a Mac. Everything follows from the time `now`, so pausing only means stopping the clock. */
+const scene = {
+  en: {
+    app: "Editor", pause: "Pause", play: "Play",
+    captions: ["You work as usual. ThreeDo waits next to the camera.", "Something done? Move the mouse up and check it off.", "Then carry on. The list folds away by itself.", "Three green triangles. That was the day."],
+    pages: [
+      ["9:41", "Proposal", "Hello everyone,\nthis is the plan for the spring workshop. We start with a short round, then each group picks a topic."],
+      ["13:20", "Invoice", "Received on Monday, due on Friday.\nAmount checked, transfer sent. Copy goes into the folder for December."],
+      ["16:55", "Ideas", "Notes from the walk:\nShorter introduction. More time for questions. Ask Kim about the room."],
+    ],
+  },
+  de: {
+    app: "Editor", pause: "Pause", play: "Abspielen",
+    captions: ["Du arbeitest ganz normal. ThreeDo wartet neben der Kamera.", "Etwas erledigt? Mit der Maus nach oben und abhaken.", "Dann geht es weiter. Die Liste klappt von selbst zu.", "Drei grüne Dreiecke. Das war der Tag."],
+    pages: [
+      ["9:41", "Angebot", "Hallo zusammen,\nhier ist der Plan für den Workshop im Frühling. Wir starten mit einer kurzen Runde, dann wählt jede Gruppe ein Thema."],
+      ["13:20", "Rechnung", "Am Montag gekommen, fällig am Freitag.\nBetrag geprüft, Überweisung ist raus. Kopie kommt in den Ordner für Dezember."],
+      ["16:55", "Ideen", "Notizen vom Spaziergang:\nKürzere Einleitung. Mehr Zeit für Fragen. Kim nach dem Raum fragen."],
+    ],
+  },
+};
+const ROUND = 7600, END = 3 * ROUND + 1200;
+let now = 0, clock = null, paused = false, inView = false, spot = "";
+
+function drawMac() {
+  const s = scene[lang], over = now >= 3 * ROUND - 700, i = Math.min(2, Math.floor(now / ROUND)), t = now - i * ROUND;
+  const open = t >= 3700 && t < 6300, ticked = i + (t >= 5150 ? 1 : 0), [time, name, text] = s.pages[i];
+  const set = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
+  set("app", s.app);
+  set("clock", time);
+  set("file", name);
+  set("head", name);
+  set("typed", text.slice(0, Math.max(0, Math.round((t - 200) / 2800 * text.length))));
+  set("caption", s.captions[over ? 3 : open ? 1 : now < 3700 ? 0 : 2]);
+  set("pause", paused ? s.play : s.pause);
+  $("drop").classList.toggle("closed", !open);
+  words[lang].todos.forEach((todo, n) => {
+    const li = $("tasks").children[n] ?? $("tasks").appendChild(document.createElement("li"));
+    if (li.textContent !== todo) li.textContent = todo;
+    li.classList.toggle("ok", n < ticked);
+  });
+  document.querySelectorAll("#drop .tri path").forEach((p, n) => p.classList.toggle("ok", n < ticked));
+  const mouse = $("mouse"), em = parseFloat(getComputedStyle($("mac")).fontSize), drop = $("drop");
+  mouse.classList.toggle("down", t >= 5020 && t < 5180);
+  const next = t < 2950 || t >= 5900 ? "page" : t < 4200 ? "triangles" : `circle ${i}`;
+  if (next === spot) return;
+  spot = next;
+  const [x, y] = next === "page" ? [$("mac").clientWidth * 0.56, $("mac").clientHeight * 0.7]
+    : next === "triangles" ? [drop.offsetLeft + 2 * em, em] : [drop.offsetLeft + 1.75 * em, (2.6 + 2.7 * (i + 0.5)) * em];
+  mouse.style.transform = `translate(${x}px, ${y}px)`;
+}
+function runMac() {
+  const go = inView && !paused && !calm;
+  if (go && clock === null) clock = setInterval(() => { now = now + 50 >= END + 2200 ? 0 : now + 50; drawMac(); }, 50);
+  if (!go && clock !== null) { clearInterval(clock); clock = null; }
+  drawMac();
+}
+if (calm || !("IntersectionObserver" in window)) now = 5600;
+else {
+  $("pause").hidden = false;
+  $("pause").addEventListener("click", () => { paused = !paused; runMac(); });
+  new IntersectionObserver((entries) => { inView = entries.at(-1).isIntersecting; runMac(); }, { threshold: 0.3 }).observe($("mac"));
+  addEventListener("resize", () => { spot = ""; drawMac(); });
+}
+
 /* Language */
 function setLanguage(to) {
   lang = to;
@@ -197,9 +262,11 @@ function setLanguage(to) {
     const src = `img/${img.dataset.img}-${to}.webp`;
     if (img.getAttribute("src") !== src) img.src = src;
   }
-  const cup = document.querySelector("#thanks svg");
-  cup.dataset.en ??= cup.getAttribute("aria-label");
-  cup.setAttribute("aria-label", cup.dataset[to]);
+  for (const image of [document.querySelector("#thanks svg"), $("mac")]) {
+    image.dataset.en ??= image.getAttribute("aria-label");
+    image.setAttribute("aria-label", image.dataset[to]);
+  }
+  drawMac();
   render();
 }
 for (const b of document.querySelectorAll("[data-set]")) b.addEventListener("click", () => setLanguage(b.dataset.set));

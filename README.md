@@ -59,7 +59,7 @@ Swift and AppKit, no dependencies. `scripts/check.sh` runs all checks: rules, us
 
 ## Say thanks
 
-ThreeDo costs nothing, and you don’t owe anything for it. If it makes your days a little calmer and you feel like it, you can [treat me to a coffee](https://paypal.me/keepthekiwi) through PayPal. A star here on GitHub makes me happy too. The app is the same for everyone. It is a personal thank-you, not a tax-deductible donation.
+ThreeDo costs nothing, and you don’t owe anything for it. If it makes your days a little calmer and you feel like it, you can [treat me to a coffee](https://paypal.me/keepthekiwi) through PayPal. A star here on GitHub makes me happy too. The app is the same for everyone. It is a personal thank-you.
 
 ## License
 

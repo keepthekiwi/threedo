@@ -24,7 +24,9 @@ a { color: var(--link); text-underline-offset: .18em; }
 :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 6px; }
 .wrap { width: min(1120px, 100% - 3rem); margin-inline: auto; }
 h1, h2, h3 { font-family: var(--round); line-height: 1.05; text-wrap: balance; margin: 0; letter-spacing: -.02em; }
-h1 { font-size: clamp(3rem, 7.4vw, 6rem); font-weight: 800; }
+h1 { font-size: clamp(2.4rem, 5.1vw, 4.1rem); font-weight: 800; }
+h1 .line { display: block; }
+.whole { white-space: nowrap; }
 h2 { font-size: clamp(2.1rem, 4.6vw, 3.6rem); font-weight: 800; }
 h3 { font-size: 1.55rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
 p { margin: 0; max-width: 58ch; text-wrap: pretty; }
@@ -48,7 +50,7 @@ p + p { margin-top: 1em; }
 .button { display: inline-block; font: 700 1.1rem var(--round); background: var(--ink); color: #fff; text-decoration: none; padding: 1rem 1.6rem; border-radius: 14px; }
 .button:hover { background: #1c3b63; }
 .small { font-size: 1rem; color: var(--ink-soft); margin-top: 1.2rem; }
-.invite { margin-top: .7rem; max-width: 46ch; }
+.invite { margin-top: .7rem; }
 
 /* Insel zum Ausprobieren, hängt am oberen Rand */
 .island { position: relative; margin-top: -44px; z-index: 4; background: #000; color: #fff; border-radius: 0 0 30px 30px; padding: 0 14px 18px; font: 500 1.02rem/1.3 var(--text); clip-path: inset(0 0 0 0 round 0 0 30px 30px); transition: clip-path .55s cubic-bezier(.3, .9, .3, 1); }
@@ -108,6 +110,38 @@ p + p { margin-top: 1em; }
 .rule dt { font: 700 1.35rem/1.25 var(--round); }
 .rule dd { margin: .3rem 0 0; color: var(--ink-soft); max-width: 52ch; }
 
+/* ThreeDo beim Arbeiten: Alle Maße hängen an der Schriftgröße, die mit der Breite des Bildschirms wächst. */
+.work { padding: 0 0 clamp(4rem, 9vw, 7.5rem); }
+.frame { container-type: inline-size; margin-top: 2.6rem; background: #0b0d10; border-radius: 26px; padding: 12px; }
+.mac { --n: calc(50% - 5.5em); position: relative; overflow: hidden; aspect-ratio: 16 / 9; border-radius: 16px; font: 500 1.62cqw/1.4 var(--text); color: #16181d; background: linear-gradient(160deg, #3f7fc4, #1b3f6d); }
+.mac::before { content: ""; position: absolute; inset: 18% -12% -30% 42%; background: rgb(255 255 255 / .07); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.menu { position: absolute; inset: 0 0 auto; height: 2em; display: flex; align-items: center; gap: 1.2em; padding: 0 1.2em; background: rgb(255 255 255 / .3); color: #fff; font-size: 1em; white-space: nowrap; }
+.menu > span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; }
+.notch { position: absolute; top: 0; left: var(--n); width: 11em; height: 2em; background: #000; border-radius: 0 0 .7em .7em; }
+.window { position: absolute; left: 9%; top: 19%; width: 62%; height: 69%; background: #fff; border-radius: .8em; box-shadow: 0 1.4em 3.4em rgb(5 20 45 / .45); overflow: hidden; }
+.title { height: 2.5em; display: flex; align-items: center; gap: .5em; padding: 0 1em; background: #eceff3; color: #59616d; }
+.title i { width: .8em; height: .8em; border-radius: 50%; background: #c3c9d1; }
+.title span { flex: 1; text-align: center; margin-right: 3.4em; }
+.paper { padding: 2em 2.6em; font-weight: 400; transition: opacity .3s; }
+.paper strong { display: block; font: 800 1.9em/1.2 var(--round); }
+.paper p { margin-top: .9em; max-width: none; white-space: pre-line; font-size: 1.1em; line-height: 1.6; text-wrap: wrap; }
+.paper p::after { content: ""; display: inline-block; width: .12em; height: 1.1em; margin-left: .08em; vertical-align: -.18em; background: #0a6cff; }
+.drop { position: absolute; top: 0; left: calc(var(--n) + 11.4em); width: 21em; background: #000; color: #fff; padding: 0 1.2em 1em; clip-path: inset(0 0 0 0 round 0 0 1.5em 1.5em); transition: clip-path .45s cubic-bezier(.3, .9, .3, 1); }
+.drop.closed { clip-path: inset(0 calc(100% - 4.4em) calc(100% - 2em) 0 round 0 0 .9em .9em); }
+.drop b { display: flex; align-items: center; height: 2.6em; }
+.drop b, .drop ul { transition: opacity .25s .1s; }
+.drop.closed b, .drop.closed ul { opacity: 0; transition-delay: 0s; }
+.drop .tri { position: absolute; left: .75em; top: .5em; width: 2.9em; opacity: 0; transition: opacity .25s; }
+.drop.closed .tri { opacity: 1; }
+.drop ul { list-style: none; margin: 0; padding: 0; }
+.drop li { display: flex; align-items: center; gap: .9em; height: 2.7em; white-space: nowrap; transition: color .3s; }
+.drop li::before { content: ""; flex: none; width: 1.3em; height: 1.3em; border-radius: 50%; border: .16em solid var(--open); transition: background .2s, border-color .2s; }
+.drop li.ok { color: #98989f; text-decoration: line-through; }
+.drop li.ok::before { border-color: var(--done); background: var(--done) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.4 5 8.8 9.6 3.4' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 80% no-repeat; }
+.mac .pointer { width: 1.5em; }
+.caption { display: flex; justify-content: space-between; align-items: baseline; gap: 1.5rem; margin-top: 1.1rem; min-height: 3.2em; }
+.caption button { font: inherit; font-size: 1rem; color: var(--link); background: none; border: 0; padding: .3rem 0; text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+
 /* Funktionen */
 .features { background: var(--paper); padding: clamp(4rem, 9vw, 7.5rem) 0; }
 .features > .wrap > h2 { max-width: 14ch; }
@@ -152,6 +186,12 @@ footer a { color: #fff; }
   .island { order: -1; margin-top: 0; border-radius: 30px; margin-block: 1.2rem 0; clip-path: inset(0 0 0 0 round 30px); }
   .island.closed { clip-path: inset(0 calc(50% - 66px) calc(100% - 44px) calc(50% - 66px) round 22px); }
   .stage { border-radius: 0 0 30px 30px; }
+  .frame { padding: 7px; border-radius: 22px; }
+  .mac { --n: -6.2em; aspect-ratio: 4 / 5; font-size: 3.75cqw; }
+  .mac .menu .more, .mac .menu b { display: none; }
+  .window { left: 6%; top: 21%; width: 88%; height: 66%; }
+  .paper { padding: 1.4em 1.5em; }
+  .caption { min-height: 5em; }
   .f.flip > :first-child { order: 0; }
   .bar .hide { display: none; }
   .lang { margin-left: auto; }
@@ -160,7 +200,7 @@ footer a { color: #fff; }
   html { scroll-behavior: auto; }
   .stage.on path { animation: none; opacity: 1; }
   .field path { transition: none; }
-  .island, .island *, .pointer { transition: none !important; animation: none !important; }
+  .island, .island *, .mac *, .pointer { transition: none !important; animation: none !important; }
 }
 </style>
 </head>
@@ -177,13 +217,13 @@ footer a { color: #fff; }
 <main>
 <section class="hero"><div class="wrap">
   <div class="hero-text">
-    <h1><span lang="en">Three things. One day.</span><span lang="de">Drei Dinge. Ein Tag.</span></h1>
+    <h1><span lang="en">Three tasks. One&nbsp;day. <span class="line">That’s how you move forward.</span></span><span lang="de">Drei Aufgaben. Ein&nbsp;Tag. <span class="line">So kommst du voran.</span></span></h1>
     <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick MAX three to-dos for today. The rest can wait.</span><span lang="de">ThreeDo ist ein kleines Fokus-Werkzeug für deinen Mac. Du wählst MAXIMAL drei Todos für heute. Der Rest kann warten.</span></p>
     <div class="actions">
       <a class="button" href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip"><span lang="en">Download for Mac</span><span lang="de">Für den Mac laden</span></a>
       <a href="https://github.com/keepthekiwi/threedo"><span lang="en">View the source code</span><span lang="de">Quellcode ansehen</span></a>
     </div>
-    <p class="small"><span lang="en">Free and open source. Runs on the latest macOS, and back to macOS 14.</span><span lang="de">Kostenlos und quelloffen. Läuft auf dem neuesten macOS und zurück bis macOS 14.</span></p>
+    <p class="small"><span lang="en">Free and open source. Runs on the latest macOS, and back to macOS 14.</span><span lang="de">Kostenlos und Open Source. Läuft auf dem neuesten macOS und zurück bis macOS 14.</span></p>
     <p class="small invite"><span lang="en">If you like the idea behind ThreeDo, feel free to <a href="#thanks">leave a small donation</a>.</span><span lang="de">Wenn du die Idee von ThreeDo magst, lass gerne <a href="#thanks">eine kleine Spende</a> da.</span></p>
   </div>
 
@@ -199,7 +239,7 @@ footer a { color: #fff; }
 
 <section class="problem"><div class="wrap">
   <div>
-    <h2><span lang="en">Your list is too long. Everyone’s is.</span><span lang="de">Deine Liste ist zu lang. So geht es allen.</span></h2>
+    <h2><span lang="en">Your <span class="whole">to-do</span> list is too long. Everyone’s is.</span><span lang="de">Deine <span class="whole">ToDo-Liste</span> ist zu lang. So geht es allen.</span></h2>
     <p><span lang="en">Most of us carry around dozens of to-dos. You work all day, check off a few, and in the evening the list is longer than in the morning.</span><span lang="de">Die meisten schleppen Dutzende Todos mit sich herum. Du arbeitest den ganzen Tag, hakst ein paar ab, und abends ist die Liste länger als am Morgen.</span></p>
     <p><span lang="en">It is enough to focus on three. Choose them, do them, and it was a good day. That is all ThreeDo is for.</span><span lang="de">Es reicht, sich auf drei zu konzentrieren. Such sie aus, erledige sie, und es war ein guter Tag. Genau dafür ist ThreeDo da.</span></p>
   </div>
@@ -216,6 +256,19 @@ footer a { color: #fff; }
     <div><dt><span lang="en">Every morning starts empty</span><span lang="de">Jeder Morgen beginnt leer</span></dt>
       <dd><span lang="en">Nothing piles up. What you left open waits under “Previous days”, in case you still need it.</span><span lang="de">Nichts stapelt sich. Was offen blieb, wartet unter „Vortage“, falls du es noch brauchst.</span></dd></div>
   </dl>
+</div></section>
+
+<section class="work" id="work"><div class="wrap">
+  <h2><span lang="en">There when you look up</span><span lang="de">Da, wenn du hochschaust</span></h2>
+  <p style="margin-top:1.4rem"><span lang="en">ThreeDo sits next to the camera while you work in your other apps. There is no extra window to switch to.</span><span lang="de">ThreeDo sitzt neben der Kamera, während du in deinen anderen Programmen arbeitest. Du musst in kein extra Fenster wechseln.</span></p>
+  <div class="frame"><div class="mac" id="mac" role="img" aria-label="Animation: someone writes on a Mac, moves the mouse to the triangles at the top, checks off a to-do and keeps working" data-de="Animation: Jemand schreibt am Mac, fährt mit der Maus oben zu den Dreiecken, hakt ein Todo ab und arbeitet weiter">
+    <div class="menu"><b id="app"></b><span class="more"><span lang="en">File&emsp;Edit&emsp;View</span><span lang="de">Ablage&emsp;Bearbeiten&emsp;Darstellung</span></span><span id="clock"></span></div>
+    <div class="window"><div class="title"><i></i><i></i><i></i><span id="file"></span></div><div class="paper"><strong id="head"></strong><p id="typed"></p></div></div>
+    <div class="notch"></div>
+    <div class="drop" id="drop"><svg class="tri mark" viewBox="0 0 68 24"><path d="M2 22 13 3l11 19z"/><path d="M23 3h22L34 22z"/><path d="M44 22 55 3l11 19z"/></svg><b>ThreeDo</b><ul id="tasks"></ul></div>
+    <svg class="pointer on" id="mouse" viewBox="0 0 22 30"><path d="M3 2v21l5-4.6 3.4 7.9 3.7-1.6-3.4-7.7H19z"/></svg>
+  </div></div>
+  <div class="caption"><p id="caption"></p><button type="button" id="pause" hidden></button></div>
 </div></section>
 
 <section class="features" id="features"><div class="wrap">
@@ -312,12 +365,12 @@ scripts/install.sh</pre></div>
     <p style="margin-top:1.4rem"><span lang="en">ThreeDo costs nothing, and you don’t owe anything for it. If it makes your days a little calmer and you feel like saying thanks, you can treat me to a coffee.</span><span lang="de">ThreeDo kostet nichts, und du bist mir nichts schuldig. Wenn es deine Tage etwas ruhiger macht und du Danke sagen magst, kannst du mir einen Kaffee spendieren.</span></p>
     <p class="actions"><a class="button" href="https://paypal.me/keepthekiwi" rel="noopener"><span lang="en">Treat me to a coffee</span><span lang="de">Kaffee spendieren</span></a>
       <a href="https://github.com/keepthekiwi/threedo"><span lang="en">Or leave a star on GitHub</span><span lang="de">Oder einen Stern auf GitHub dalassen</span></a></p>
-    <p class="small"><span lang="en">The button opens PayPal, and you choose the amount. It is a personal thank-you, not a tax-deductible donation. The app is the same for everyone, with or without a coffee.</span><span lang="de">Der Knopf öffnet PayPal, den Betrag bestimmst du. Es ist ein persönliches Dankeschön, keine steuerlich absetzbare Spende. Die App ist für alle gleich, mit oder ohne Kaffee.</span></p>
+    <p class="small"><span lang="en">The button opens PayPal, and you choose the amount. It is a personal thank-you. The app is the same for everyone, with or without a coffee.</span><span lang="de">Der Knopf öffnet PayPal, den Betrag bestimmst du. Es ist ein persönliches Dankeschön. Die App ist für alle gleich, mit oder ohne Kaffee.</span></p>
   </div>
 </div></section>
 
 <section class="plain"><div class="wrap">
-  <h2><span lang="en">Free and open source</span><span lang="de">Kostenlos und quelloffen</span></h2>
+  <h2><span lang="en">Free and open source</span><span lang="de">Kostenlos und Open Source</span></h2>
   <p style="margin-top:1.4rem"><span lang="en">ThreeDo is licensed under the GPL-3.0. You may use, study, change and share it. If you share it, changed or not, its source code has to be available under the same license.</span><span lang="de">ThreeDo steht unter der Lizenz GPL-3.0. Du darfst es nutzen, ansehen, ändern und weitergeben. Gibst du es weiter, verändert oder nicht, muss der Quellcode unter derselben Lizenz verfügbar sein.</span></p>
   <p><span lang="en">Found a bug? <a href="https://github.com/keepthekiwi/threedo/issues">Report it on GitHub.</a></span><span lang="de">Fehler gefunden? <a href="https://github.com/keepthekiwi/threedo/issues">Auf GitHub melden.</a></span></p>
 </div></section>
