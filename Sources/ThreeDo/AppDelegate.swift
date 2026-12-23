@@ -104,6 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     private func applyPrefs() {
         let prefs = Prefs.shared
         island.followNeighbor = prefs.followNeighbor
+        // Beim Einschalten rücken früher markierte Projekte wieder nach oben.
+        if prefs.markProjects, projects.groupMarked() { projectsChanged() } else { publishProjects() }
         island.enabled = prefs.showIsland
         widget.enabled = prefs.showWidget
         triangles.enabled = prefs.showTriangles
@@ -140,9 +142,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         if plan.cycleMark(id: id) { changed() }
     }
 
-    func add(_ title: String) {
+    func add(_ title: String, project: String?) {
         guard rollDay() else { return }
-        if plan.add(title) { changed() } else { show(hint: L("Three are already open", "Es sind schon drei offen")) }
+        if plan.add(title, project: project) { changed() } else { show(hint: L("Three are already open", "Es sind schon drei offen")) }
     }
 
     func rename(id: String, to title: String) {
@@ -150,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     }
 
     func move(id: String, onto target: String) {
-        if projects.move(id: id, onto: target) { projectsChanged() } else if plan.move(id: id, onto: target) { changed() }
+        if projects.move(id: id, onto: target, grouped: Prefs.shared.markProjects) { projectsChanged() } else if plan.move(id: id, onto: target) { changed() }
     }
 
     func remove(id: String) {
@@ -168,14 +170,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         if projects.add(title, on: DayPlan.dayKey(Date())) { projectsChanged() }
     }
 
+    func markProject(id: String) {
+        // Ein neuer Tag beginnt mit den Vorschlägen, auch wenn der Klick ihn erst einläutet.
+        rollDay()
+        if projects.toggleMark(id: id) { projectsChanged() } else if projects.contains(id) {
+            show(hint: L("Three are already marked", "Drei sind schon markiert"))
+        }
+    }
+
     private func projectsChanged() {
         publishProjects()
         do { try projectsFile?.save(projects) } catch { show(hint: L("Could not save", "Speichern fehlgeschlagen")) }
     }
 
     private func publishProjects() {
-        island.projects = projects
-        widget.projects = projects
+        let shown = Prefs.shared.markProjects ? projects : projects.unmarked
+        island.projects = shown
+        widget.projects = shown
     }
 
     func openSettings(below frame: NSRect) { settings.toggle(below: frame) }

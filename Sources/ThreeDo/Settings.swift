@@ -11,7 +11,7 @@ final class SettingsPanel: TypingPanel {
 
 /// Hintergrund: dunkle, abgerundete Fläche mit Trennlinien. An freien Stellen und Beschriftungen lässt sie sich ziehen.
 class SettingsBackground: NSView {
-    var dividers: [CGFloat] = []
+    var dividers: [NSRect] = []
     /// Hinterlegte Eingabefelder.
     var fields: [NSRect] = []
     private var dragStart: (mouse: NSPoint, origin: NSPoint)?
@@ -43,7 +43,7 @@ class SettingsBackground: NSView {
         shape.stroke()
         for r in fields { Draw.roundedFill(r, radius: 7, color: Theme.raised) }
         Theme.border.setFill()
-        for y in dividers { NSRect(x: 16, y: y, width: bounds.width - 32, height: 1).fill() }
+        dividers.forEach { $0.fill() }
     }
 }
 
@@ -118,7 +118,7 @@ final class QuestionListView: NSView, NSViewToolTipOwner {
 
 @MainActor
 final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
-    private enum Option: Int { case island = 1, widget, follow, login, focus, triangles }
+    private enum Option: Int { case island = 1, widget, follow, login, focus, triangles, projects }
 
     private var panel: SettingsPanel?
     private var switches: [Option: NSSwitch] = [:]
@@ -129,6 +129,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     private var languageChoice: ChoiceView?
     private var newQuestion: NSTextField?
     private(set) var focusDemo: FocusDemo?
+    private(set) var projectDemo: ProjectDemo?
     /// Eine andere Sprache ist gewählt.
     var onLanguage: (() -> Void)?
     /// Die Fragen haben sich geändert.
@@ -138,7 +139,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     var onFocusChange: (() -> Void)?
     var onQuit: (() -> Void)?
 
-    private static let width: CGFloat = 340
+    /// Zwei Spalten nebeneinander, damit das Fenster auch auf einen kleinen Bildschirm passt.
+    private static let column: CGFloat = 340
 
     /// Schließt das Fenster und übernimmt dabei eine angefangene Eingabe.
     func close() { panel?.close() }
@@ -166,14 +168,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
 
     private func build() -> SettingsPanel {
         let bg = SettingsBackground(frame: .zero)
-        var y: CGFloat = 14
+        /// Linker Rand der Spalte und die Höhe, bis zu der sie gefüllt ist.
+        var x: CGFloat = 0, y: CGFloat = 14
 
         func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor, at y: CGFloat) {
             let field = NSTextField(labelWithString: text)
             field.font = Theme.font(size, weight)
             field.textColor = color
             field.sizeToFit()
-            field.setFrameOrigin(NSPoint(x: 16, y: y))
+            field.setFrameOrigin(NSPoint(x: x + 16, y: y))
             bg.addSubview(field)
         }
         func group(_ title: String) {
@@ -189,13 +192,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             sw.action = #selector(switched(_:))
             sw.setAccessibilityLabel(title)
             sw.sizeToFit()
-            sw.setFrameOrigin(NSPoint(x: Self.width - 16 - sw.frame.width, y: round(y + (sub == nil ? 9 : 17) - sw.frame.height / 2)))
+            sw.setFrameOrigin(NSPoint(x: x + Self.column - 16 - sw.frame.width, y: round(y + (sub == nil ? 9 : 17) - sw.frame.height / 2)))
             bg.addSubview(sw)
             switches[option] = sw
             y += sub == nil ? 32 : 44
         }
         func divider() {
-            bg.dividers.append(y + 2)
+            bg.dividers.append(NSRect(x: x + 16, y: y + 2, width: Self.column - 32, height: 1))
             y += 16
         }
 
@@ -210,7 +213,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         row(L("Triangles widget", "Dreiecke-Widget"), sub: L("Your week, month or year at a glance", "Woche, Monat oder Jahr auf einen Blick"), .triangles)
         divider()
         group(L("Focus", "Fokus"))
-        let demo = FocusDemo(frame: NSRect(x: 16, y: y + 2, width: Self.width - 32, height: FocusDemo.height))
+        let demo = FocusDemo(frame: NSRect(x: x + 16, y: y + 2, width: Self.column - 32, height: FocusDemo.height))
         bg.addSubview(demo)
         focusDemo = demo
         y += FocusDemo.height + 14
@@ -218,11 +221,11 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         minutes = []
         for title in [L("First check after", "Erste Prüfung nach"), L("After you click it", "Nach dem Klick")] {
             label(title, size: 13, color: Theme.textPrimary, at: y + 3)
-            for (x, text) in [(CGFloat(226), L("to", "bis")), (294, L("min", "Min."))] {
+            for (left, text) in [(CGFloat(226), L("to", "bis")), (294, L("min", "Min."))] {
                 label(text, size: 12, color: Theme.textSecondary, at: y + 4)
-                bg.subviews.last?.setFrameOrigin(NSPoint(x: x, y: y + 4))
+                bg.subviews.last?.setFrameOrigin(NSPoint(x: x + left, y: y + 4))
             }
-            for x in [CGFloat(182), 250] {
+            for left in [CGFloat(182), 250] {
                 let field = NSTextField(string: "")
                 field.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
                 field.alignment = .center
@@ -235,22 +238,31 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
                 field.layer?.cornerRadius = 5
                 field.setAccessibilityLabel(L("\(title), minutes", "\(title), Minuten"))
                 field.delegate = self
-                field.frame = NSRect(x: x, y: y + 3, width: 38, height: 18)
+                field.frame = NSRect(x: x + left, y: y + 3, width: 38, height: 18)
                 bg.addSubview(field)
                 minutes.append(field)
             }
             y += 28
         }
-        y += 6
+        let leftBottom = y + 6
+
+        // Rechte Spalte.
+        (x, y) = (Self.column, 44)
+        group(ListItem.Section.projects.title)
+        let projectDemo = ProjectDemo(frame: NSRect(x: x + 16, y: y + 2, width: Self.column - 32, height: ProjectDemo.height))
+        bg.addSubview(projectDemo)
+        self.projectDemo = projectDemo
+        y += ProjectDemo.height + 14
+        row(L("Mark projects", "Projekte markieren"), sub: L("Purple, on top, and suggested as a to-do", "Lila, ganz oben und als Todo vorgeschlagen"), .projects)
         divider()
         group(L("Questions above the empty list", "Fragen über der leeren Liste"))
-        let questions = QuestionListView(frame: NSRect(x: 0, y: 0, width: Self.width - 24, height: 0))
+        let questions = QuestionListView(frame: NSRect(x: 0, y: 0, width: Self.column - 24, height: 0))
         questions.onRemove = { [weak self] text in
             Prefs.shared.questions.removeAll { $0 == text }
             self?.sync()
             self?.onQuestions?()
         }
-        let scroll = NSScrollView(frame: NSRect(x: 8, y: y, width: Self.width - 16, height: 24 * 5.5))
+        let scroll = NSScrollView(frame: NSRect(x: x + 8, y: y, width: Self.column - 16, height: 24 * 4.5))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -270,8 +282,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         add.usesSingleLineMode = true
         add.cell?.isScrollable = true
         add.delegate = self
-        add.frame = NSRect(x: 22, y: y + 6, width: Self.width - 44, height: 16)
-        bg.fields.append(NSRect(x: 16, y: y, width: Self.width - 32, height: 28))
+        add.frame = NSRect(x: x + 22, y: y + 6, width: Self.column - 44, height: 16)
+        bg.fields.append(NSRect(x: x + 16, y: y, width: Self.column - 32, height: 28))
         bg.addSubview(add)
         newQuestion = add
         y += 38
@@ -280,23 +292,23 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         // Beide Wörter, damit jeder die Zeile findet.
         label("Language / Sprache", size: 13, weight: .medium, color: Theme.textPrimary, at: y)
         let languages = ChoiceView(labels: Language.allCases.map(\.name), gap: 0)
-        languages.frame = NSRect(x: Self.width - 16 - 148, y: y - 3, width: 148, height: 24)
+        languages.frame = NSRect(x: x + Self.column - 16 - 148, y: y - 3, width: 148, height: 24)
         languages.selected = Language.allCases.firstIndex(of: Language.current) ?? 0
         languages.onPick = { [weak self] in self?.pick(Language.allCases[$0]) }
         bg.addSubview(languages)
         languageChoice = languages
         y += 32
         row(L("Start at login", "Beim Anmelden starten"), .login)
-        divider()
+        y = max(y, leftBottom - 32)
         let quit = NSButton(title: "", target: self, action: #selector(quitClicked))
         quit.isBordered = false
         quit.attributedTitle = NSAttributedString(string: L("Quit", "Beenden"), attributes: [.font: Theme.font(12, .medium), .foregroundColor: Theme.open])
         quit.sizeToFit()
-        quit.setFrameOrigin(NSPoint(x: Self.width - 16 - quit.frame.width, y: y - 1))
+        quit.setFrameOrigin(NSPoint(x: 2 * Self.column - 16 - quit.frame.width, y: y - 1))
         bg.addSubview(quit)
         y += 32
 
-        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: y),
+        let panel = SettingsPanel(contentRect: NSRect(x: 0, y: 0, width: 2 * Self.column, height: y),
                                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -344,6 +356,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         switches[.widget]?.state = prefs.showWidget ? .on : .off
         switches[.triangles]?.state = prefs.showTriangles ? .on : .off
         switches[.follow]?.state = prefs.followNeighbor ? .on : .off
+        switches[.projects]?.state = prefs.markProjects ? .on : .off
         switches[.focus]?.state = prefs.focusOn ? .on : .off
         let times = [prefs.focusFirst, prefs.focusAgain].flatMap { [$0.lowerBound, $0.upperBound] }
         for (field, value) in zip(minutes, times) {
@@ -370,6 +383,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             prefs.showTriangles = on
         case .follow:
             prefs.followNeighbor = on
+        case .projects:
+            prefs.markProjects = on
         case .focus:
             prefs.focusOn = on
             onFocusChange?()
@@ -437,6 +452,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
                 self.languageChoice = nil
                 self.newQuestion = nil
                 self.focusDemo = nil
+                self.projectDemo = nil
                 closing.delegate = nil
                 closing.contentView = nil
                 self.panel = nil

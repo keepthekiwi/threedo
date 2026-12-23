@@ -312,6 +312,49 @@ extension AppDelegate {
             clickRow(list, first)
             check(!list.projectsOpen && reached { list.window?.frame.height == closedHeight }, "\(name): Zugeklappt ist die Liste wieder so hoch wie vorher")
         }
+        // Markierte Projekte: Rechtsklick, höchstens drei, Vorschläge auf freien Plätzen, ausschaltbar.
+        func rightClickRow(_ list: TodoListView, _ i: Int) {
+            let r = list.rects()[i]
+            guard let window = list.window, let e = NSEvent.mouseEvent(with: .rightMouseDown, location: list.convert(NSPoint(x: r.midX, y: r.midY), to: nil), modifierFlags: [],
+                                                                       timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            window.sendEvent(e)
+        }
+        func suggested(_ list: TodoListView) -> [String] { list.shownForTesting.compactMap { if case .suggestion(let p) = $0 { p.title } else { nil } } }
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            replaceForTesting(Projects((1...5).map { "p\($0)" }))
+            if name == "Insel" { view.expandNow() }
+            clickRow(list, list.todoItems.count)
+            let first = list.todoItems.count + 1
+            for i in [4, 3, 4] { rightClickRow(list, first + i) }
+            let marked = projects.items.map(\.title) == ["p5", "p3", "p4", "p1", "p2"] && projects.marked.count == 3 && list.settledForTesting
+            rightClickRow(list, first + 4)
+            check(marked && projects.marked.count == 3 && tile.hint != nil, "\(name): Rechtsklick markiert höchstens drei Projekte, sie rücken nach oben")
+            dragRow(list, first + 3, first)
+            dragRow(list, first + 2, first)
+            check(projects.items.map(\.title) == ["p4", "p5", "p3", "p1", "p2"] && list.settledForTesting, "\(name): Markierte Projekte lassen sich nur unter sich sortieren")
+            list.openSection = nil
+            let whenFull = suggested(list)
+            replaceForTesting(DayPlan(day: DayPlan.dayKey(Date())))
+            check(whenFull.isEmpty && suggested(list) == ["p4", "p5", "p3"] && list.settledForTesting, "\(name): Am leeren Tag stehen die markierten Projekte auf den freien Plätzen")
+            clickRow(list, 1)
+            let opened = list.editing == .suggestion(projects.items[1].id) && list.field?.stringValue == "" && list.field?.placeholderString?.contains("p5") == true
+            type(list, "für p5")
+            list.submit()
+            let next = list.editing == .suggestion(projects.items[0].id)
+            list.finishEditing(commit: false)
+            check(opened && next && plan.todos.map(\.title) == ["für p5"] && plan.todos[0].project == projects.items[1].id && suggested(list) == ["p4", "p3"],
+                  "\(name): Klick auf einen Vorschlag trägt ein Todo für das Projekt ein, dann kommt der nächste")
+            Prefs.shared.markProjects = false
+            settings.onChange?()
+            let off = suggested(list).isEmpty && list.projects.marked.isEmpty && projects.marked.count == 3 && list.todoItems.contains(.add)
+            Prefs.shared.markProjects = true
+            settings.onChange?()
+            check(off && suggested(list) == ["p4", "p3"], "\(name): Ausgeschaltet verschwinden Markierung und Vorschläge, eingeschaltet kommen sie wieder")
+            rightClickRow(list, 1)
+            check(suggested(list) == ["p3"] && projects.marked.count == 2, "\(name): Rechtsklick auf einen Vorschlag nimmt die Markierung zurück")
+        }
+        replaceForTesting(Projects())
         // Lange Projektliste: über den Strich ziehen, alle zeigen.
         for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
             replaceForTesting(Self.plan(["a", "b", "c"]))
@@ -518,7 +561,7 @@ extension AppDelegate {
             check(second > 0 && layers() > second && reached { layers() > second } && plan.isMainDone, "\(name): Beim dritten Todo folgt das Finale (\(second), \(layers()) Ebenen)")
             check({ let end = Date().addingTimeInterval(5); while layers() > 0, Date() < end { wait(0.05) }; return layers() == 0 }(), "\(name): Danach ist die Animation wieder abgebaut")
         }
-        check(settings.focusDemo?.isRunningForTesting == true, "Einstellungen: Die Erklärung zum Rechtsklick läuft")
+        check(settings.focusDemo?.isRunningForTesting == true && settings.projectDemo?.isRunningForTesting == true, "Einstellungen: Die Erklärungen zum Rechtsklick laufen")
 
         // Rechtsklick auf den Kreis: lila, angeheftet, aus. In Insel, breitem und kleinem Widget.
         func rightClick(_ view: NSView, _ p: NSPoint) {
@@ -810,6 +853,24 @@ extension AppDelegate {
         tile.wide = true
         tile.list.openSection = .projects
         picture("projekte-widget", tile)
+        do {
+            let before = plan
+            for i in [2, 1] { markProject(id: projects.items[i].id) }
+            view.list.hoverForTesting(nil)
+            picture("projekte-lila", view)
+            view.list.openSection = nil
+            view.list.setLower(false)
+            replaceForTesting(DayPlan(day: before.day))
+            picture("vorschlag-insel", view)
+            view.list.beginEditing(.suggestion(projects.items[0].id))
+            picture("vorschlag-eingabe", view)
+            view.list.finishEditing(commit: false)
+            tile.list.openSection = nil
+            picture("vorschlag-widget", tile)
+            replaceForTesting(before)
+            view.list.openSection = .projects
+            tile.list.openSection = .projects
+        }
         replaceForTesting(Projects((1...14).map { L("Project", "Projekt") + " \($0)" + ($0 == 2 ? L(" with a rather long name behind it", " mit einem ziemlich langen Namen dahinter") : "") }, since: Days.adding(-40, to: plan.day)))
         picture("projekte-lang", view)
         view.list.toggleAll()
@@ -848,6 +909,11 @@ extension AppDelegate {
             for i in 0..<4 {
                 if i > 0 { demo.step() }
                 picture("demo-\(i)", demo)
+            }
+            let second = ProjectDemo(frame: NSRect(x: 0, y: 0, width: 308, height: ProjectDemo.height))
+            for i in 0..<5 {
+                if i > 0 { second.step() }
+                picture("projektdemo-\(i)", second)
             }
         }
         settings.open(below: view.window?.frame ?? .zero, makeKey: false)

@@ -6,11 +6,22 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
     public var title: String
     /// Der Tag, an dem es eingetragen wurde. Leer nur bei Einträgen aus einer älteren Fassung.
     public internal(set) var since: String?
+    /// Markiert: steht lila ganz oben und wird an jedem Tag auf einem freien Todo-Platz vorgeschlagen.
+    public internal(set) var marked = false
 
     public init(id: String = UUID().uuidString, title: String, since: String? = nil) {
         self.id = id
         self.title = title
         self.since = since
+    }
+
+    /// Ältere Dateien kennen `marked` noch nicht.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        since = try c.decodeIfPresent(String.self, forKey: .since)
+        marked = try c.decodeIfPresent(Bool.self, forKey: .marked) ?? false
     }
 
     /// Wie lange es das Projekt schon gibt: "today", "3 days", "2 weeks", "5 months", "1 year".
@@ -30,6 +41,9 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
 
 /// "Projekte & Next": eine Liste in eigener Reihenfolge. Anders als die Todos bleibt sie über den Tag hinaus stehen.
 public struct Projects: Codable, Equatable, Sendable {
+    /// So viele lassen sich markieren, passend zu den drei Todos.
+    public static let maxMarked = 3
+
     public private(set) var items: [Project]
 
     public init(_ titles: [String] = [], since: String? = nil) { items = titles.map { Project(title: $0, since: since) } }
@@ -57,11 +71,48 @@ public struct Projects: Codable, Equatable, Sendable {
         return true
     }
 
+    /// Verschiebt ein Projekt an den Platz eines anderen. Mit `grouped` bleiben die markierten oben unter sich.
     @discardableResult
-    public mutating func move(id: String, onto target: String) -> Bool {
-        guard id != target, let from = items.firstIndex(where: { $0.id == id }), let to = items.firstIndex(where: { $0.id == target }) else { return false }
+    public mutating func move(id: String, onto target: String, grouped: Bool = true) -> Bool {
+        guard id != target, let from = items.firstIndex(where: { $0.id == id }), let to = items.firstIndex(where: { $0.id == target }),
+              !grouped || items[from].marked == items[to].marked else { return false }
         items.insert(items.remove(at: from), at: to)
         return true
+    }
+
+    public var marked: [Project] { items.filter(\.marked) }
+
+    /// Markiert ein Projekt oder nimmt das zurück. Ein neu markiertes rückt unter die schon markierten, ein anderes an die
+    /// Spitze der übrigen. `false`, wenn schon drei markiert sind.
+    @discardableResult
+    public mutating func toggleMark(id: String) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].marked || marked.count < Self.maxMarked else { return false }
+        var project = items.remove(at: i)
+        project.marked.toggle()
+        items.insert(project, at: marked.count)
+        groupMarked()
+        return true
+    }
+
+    /// Bringt die markierten nach oben, sonst bleibt die Reihenfolge. Gibt zurück, ob sich etwas geändert hat.
+    @discardableResult
+    public mutating func groupMarked() -> Bool {
+        let sorted = marked + items.filter { !$0.marked }
+        guard sorted != items else { return false }
+        items = sorted
+        return true
+    }
+
+    /// Dieselbe Liste ohne Markierungen, für die Anzeige bei ausgeschalteter Funktion.
+    public var unmarked: Projects {
+        var plain = self
+        for i in plain.items.indices { plain.items[i].marked = false }
+        return plain
+    }
+
+    /// Markierte Projekte, für die heute noch kein Todo entstanden ist.
+    public func suggestions(for plan: DayPlan) -> [Project] {
+        marked.filter { project in !plan.todos.contains { $0.project == project.id } }
     }
 
     public mutating func remove(id: String) { items.removeAll { $0.id == id } }

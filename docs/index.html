@@ -7,6 +7,17 @@
 <meta name="description" content="ThreeDo is a small, free focus tool for the Mac. You pick three to-dos for today, and a new one only fits once one is done. No account, no network, open source.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
+<link rel="canonical" href="https://keepthekiwi.github.io/threedo/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ThreeDo">
+<meta property="og:url" content="https://keepthekiwi.github.io/threedo/">
+<meta property="og:title" content="ThreeDo: three things a day, on your Mac">
+<meta property="og:description" content="A small, free focus tool for the Mac. Pick three to-dos for today. No account, no network, open source.">
+<meta property="og:image" content="https://keepthekiwi.github.io/threedo/img/vorschau.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ThreeDo on a Mac: three to-dos for today, one of them done">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M3 27 16 5l13 22z' fill='%2330D158' stroke='%2330D158' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -218,7 +229,7 @@ footer a { color: #fff; }
 <section class="hero"><div class="wrap">
   <div class="hero-text">
     <h1><span lang="en">Three tasks. One&nbsp;day. <span class="line">That’s how you move forward.</span></span><span lang="de">Drei Aufgaben. Ein&nbsp;Tag. <span class="line">So kommst du voran.</span></span></h1>
-    <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick MAX three to-dos for today. The rest can wait.</span><span lang="de">ThreeDo ist ein kleines Fokus-Werkzeug für deinen Mac. Du wählst MAXIMAL drei Todos für heute. Der Rest kann warten.</span></p>
+    <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick MAX three to-dos for today. The rest can wait.</span><span lang="de">ThreeDo ist ein kleines Fokus-Tool für deinen Mac. Du wählst MAXIMAL drei Todos für heute. Der Rest kann warten.</span></p>
     <div class="actions">
       <a class="button" href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip"><span lang="en">Download for Mac</span><span lang="de">Für den Mac laden</span></a>
       <a href="https://github.com/keepthekiwi/threedo"><span lang="en">View the source code</span><span lang="de">Quellcode ansehen</span></a>
@@ -275,47 +286,28 @@ footer a { color: #fff; }
   <h2><span lang="en">Small on screen, clear in your head</span><span lang="de">Klein auf dem Bildschirm, klar im Kopf</span></h2>
 
   <div class="f">
-    <div><h3><span lang="en">Your day is three triangles</span><span lang="de">Dein Tag sind drei Dreiecke</span></h3>
-      <p><span lang="en">They sit at the top of the screen, right next to the camera. Blue is open, green is done. Move the mouse there and your to-dos unfold.</span><span lang="de">Sie sitzen oben am Bildschirm, direkt neben der Kamera. Blau ist offen, Grün ist erledigt. Fährst du mit der Maus hin, klappen deine Todos auf.</span></p>
-      <p><span lang="en">Projects, previous days and settings stay hidden until you move further down.</span><span lang="de">Projekte, Vortage und Einstellungen bleiben verborgen, bis du weiter nach unten fährst.</span></p></div>
-    <div class="shot top"><img loading="lazy" data-img="projekte-ruhe" src="img/projekte-ruhe-en.webp" width="340" height="228" alt="ThreeDo unfolded: one to-do done, two open, one extra" data-de="ThreeDo aufgeklappt: ein Todo erledigt, zwei offen, ein Zusatz"></div>
-  </div>
-
-  <div class="f flip">
     <div><h3><span lang="en">Finishing feels good</span><span lang="de">Fertig werden fühlt sich gut an</span></h3>
       <p><span lang="en">Check off all three and small triangles build a big one, row by row. Step by step to something great. Then the three become one green shape with a check mark.</span><span lang="de">Hakst du alle drei ab, bauen kleine Dreiecke Reihe für Reihe ein großes. Schritt für Schritt zu etwas Großem. Danach werden die drei zu einer grünen Fläche mit Haken.</span></p></div>
     <div class="shot top"><img loading="lazy" data-img="finale" src="img/finale-en.webp" width="340" height="228" alt="Animation: triangles assemble into one large triangle" data-de="Animation: Dreiecke setzen sich zu einem großen zusammen"></div>
   </div>
 
-  <div class="f">
+  <div class="f flip">
     <div><h3><span lang="en">One thing in focus</span><span lang="de">Eine Sache im Fokus</span></h3>
       <p><span lang="en">Right-click a to-do’s circle and it turns purple. Right-click again and the to-do stays pinned below the triangles, always in view.</span><span lang="de">Ein Rechtsklick auf den Kreis eines Todos färbt ihn lila. Noch einer, und das Todo steht dauerhaft unter den Dreiecken.</span></p>
       <p><span lang="en">Every now and then ThreeDo checks. If one of your three is still open and you haven’t checked anything off since the last time, it asks one word: “Focus?” You choose how often, or turn it off.</span><span lang="de">Ab und zu schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es ein einziges Wort: „Fokus?“ Wie oft, bestimmst du, oder du schaltest es aus.</span></p></div>
     <div class="shot top closed"><img loading="lazy" data-img="pin-ruhe" src="img/pin-ruhe-en.webp" width="188" height="72" alt="A to-do pinned below the triangles" data-de="Ein Todo steht unter den Dreiecken"><img loading="lazy" data-img="fokus-voll" src="img/fokus-voll-en.webp" width="99" height="45" alt="The question Focus? on a purple background" data-de="Die Frage Fokus? auf lila Fläche"></div>
   </div>
 
-  <div class="f flip">
+  <div class="f">
     <div><h3><span lang="en">Look back without a guilty conscience</span><span lang="de">Zurückschauen ohne schlechtes Gewissen</span></h3>
       <p><span lang="en">Every to-do becomes a triangle. See your week, month, quarter or year at a glance, or read it day by day. Something you finished later can still be checked off, and turns purple.</span><span lang="de">Jedes Todo wird zu einem Dreieck. So siehst du Woche, Monat, Quartal oder Jahr auf einen Blick, oder liest Tag für Tag nach. Später Erledigtes kannst du nachtragen, es wird lila.</span></p></div>
     <div class="shot"><img loading="lazy" data-img="rueck-monat" src="img/rueck-monat-en.webp" width="600" height="540" alt="A month as a mosaic of green, blue and purple triangles" data-de="Ein Monat als Mosaik aus grünen, blauen und lila Dreiecken"></div>
-  </div>
-
-  <div class="f">
-    <div><h3><span lang="en">A place for everything that isn’t today</span><span lang="de">Ein Platz für alles, was nicht heute ist</span></h3>
-      <p><span lang="en">“Projects &amp; Next” holds what is coming up, sorted the way you like. It has no check marks. It is only there so your head doesn’t have to remember it.</span><span lang="de">„Projekte &amp; Next“ sammelt, was als Nächstes kommt, in deiner Reihenfolge. Abhaken kann man dort nichts. Es ist nur da, damit dein Kopf es sich nicht merken muss.</span></p></div>
-    <div class="shot top"><img loading="lazy" data-img="projekte-auf" src="img/projekte-auf-en.webp" width="340" height="436" alt="The list with Projects and Next opened" data-de="Die Liste mit aufgeklapptem Projekte &amp; Next"></div>
   </div>
 
   <div class="f flip">
     <div><h3><span lang="en">On your desktop, too</span><span lang="de">Auch auf dem Schreibtisch</span></h3>
       <p><span lang="en">One widget shows today’s to-dos, small or wide. The other shows your week, month or year in triangles. Drag them where you want them, or turn them off.</span><span lang="de">Ein Widget zeigt die Todos von heute, klein oder breit. Das andere zeigt Woche, Monat oder Jahr als Dreiecke. Zieh sie, wohin du willst, oder schalte sie aus.</span></p></div>
     <div class="shot desk"><img loading="lazy" data-img="voll-klein" src="img/voll-klein-en.webp" width="170" height="170" alt="Small widget with three open to-dos" data-de="Kleines Widget mit drei offenen Todos"><img loading="lazy" data-img="mini-2" src="img/mini-2-en.webp" width="170" height="170" alt="Triangles widget showing this month" data-de="Dreiecke-Widget mit diesem Monat"></div>
-  </div>
-
-  <div class="f">
-    <div><h3><span lang="en">A question to get you started</span><span lang="de">Eine Frage zum Anfangen</span></h3>
-      <p><span lang="en">While the list is empty, ThreeDo asks something like “Which 3 things are urgent?” You can add your own questions and remove the ones you don’t like.</span><span lang="de">Solange die Liste leer ist, fragt ThreeDo zum Beispiel: „Welche 3 Dinge sind dringend?“ Eigene Fragen kannst du ergänzen, andere entfernen.</span></p></div>
-    <div class="shot top"><img loading="lazy" data-img="leer-insel" src="img/leer-insel-en.webp" width="340" height="192" alt="Empty list with a question above it" data-de="Leere Liste mit einer Frage darüber"></div>
   </div>
 </div></section>
 

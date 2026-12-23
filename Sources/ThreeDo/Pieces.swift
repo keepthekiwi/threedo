@@ -138,6 +138,8 @@ final class ItemView: PieceView {
         didSet {
             guard item != oldValue else { return }
             if case .todo(let new)? = item, case .todo(let old)? = oldValue, new.id == old.id, new.done != old.done || new.mark != old.mark { fadeNextChange() }
+            // Ein Vorschlag erscheint, verschwindet oder wird zum Todo.
+            if isSuggestion(item) || isSuggestion(oldValue) { fadeNextChange() }
             if case .past(let new)? = item, case .past(let old)? = oldValue, new.todo.id == old.todo.id { fadeNextChange() }
             needsDisplay = true
         }
@@ -162,6 +164,11 @@ final class ItemView: PieceView {
         didSet { if editing != oldValue { needsDisplay = true } }
     }
 
+    private func isSuggestion(_ item: ListItem?) -> Bool {
+        if case .suggestion? = item { return true }
+        return false
+    }
+
     private var isSection: Bool {
         if case .section? = item { return true }
         return false
@@ -182,7 +189,10 @@ final class ItemView: PieceView {
         let b = bounds
         let mark = CGPoint(x: b.minX + 18, y: b.midY)
         let title = NSRect(x: Self.titleX, y: 0, width: b.width - Self.titleX - 12, height: b.height)
-        if editing || lifted {
+        if case .project(let project, _) = item, project.marked, !editing {
+            if lifted { Draw.roundedFill(b, radius: 10, color: Theme.raised) }
+            Draw.roundedFill(b, radius: 10, color: Theme.late.withAlphaComponent(hovered || lifted ? 0.5 : 0.36))
+        } else if editing || lifted {
             Draw.roundedFill(b, radius: 10, color: Theme.raised)
         } else if hovered, !isSection {
             Draw.roundedFill(b, radius: 10, color: Theme.hover)
@@ -204,6 +214,13 @@ final class ItemView: PieceView {
             guard !editing else { return }
             Draw.symbol("plus", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
             Draw.text(L("New to-do", "Neues Todo"), in: title, font: Theme.font(13), color: Theme.textSecondary)
+        case .suggestion(let project):
+            // Halb durchsichtig: noch kein Todo, nur die Einladung dazu.
+            let alpha: CGFloat = hovered ? 0.85 : 0.5
+            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.late.withAlphaComponent(editing ? 1 : alpha))
+            guard !editing else { return }
+            Draw.symbol("plus", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.late.withAlphaComponent(alpha))
+            Draw.text(project.title, in: title, font: Theme.font(13, .medium), color: Theme.textPrimary.withAlphaComponent(alpha))
         case .section(let section, let count, let open):
             // Wie die Überschrift "Zusatz", dazu ein Pfeil. Zugeklappt steht dahinter, wie viele es sind.
             let color = hovered ? Theme.textPrimary : Theme.textSecondary, font = Theme.font(11, .medium)
@@ -211,13 +228,13 @@ final class ItemView: PieceView {
             Draw.text(text, in: NSRect(x: 8, y: 0, width: b.width - 16, height: b.height), font: font, color: color)
             Draw.symbol(open ? "chevron.down" : "chevron.right", in: NSRect(x: 8 + Draw.width(text, font: font) + 5, y: 0, width: 10, height: b.height), pointSize: 8, color: color)
         case .project(let project, let top):
-            Draw.disc(center: mark, diameter: top ? 9 : 5, color: top ? Theme.open : Theme.textSecondary)
+            Draw.disc(center: mark, diameter: top ? 9 : 5, color: project.marked ? Theme.late : top ? Theme.open : Theme.textSecondary)
             guard !editing else { return }
             // Beim Überfahren macht das Alter dem (x) Platz.
             let age = project.age(today: today), font = Theme.font(11), showsAge = !hovered || lifted
             var room = drawClose(title)
             if showsAge {
-                Draw.text(age, in: title, font: font, color: Theme.textSecondary, alignment: .right)
+                Draw.text(age, in: title, font: font, color: project.marked ? Theme.textPrimary.withAlphaComponent(0.75) : Theme.textSecondary, alignment: .right)
                 room.size.width -= Draw.width(age, font: font) + 10
             }
             Draw.text(project.title, in: room, font: Theme.font(13), color: Theme.textPrimary)

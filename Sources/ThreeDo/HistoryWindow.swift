@@ -368,7 +368,7 @@ final class HistoryView: SettingsBackground {
         back.setFrameOrigin(NSPoint(x: pad, y: 56))
         forward.setFrameOrigin(NSPoint(x: pad + 32, y: 56))
         heading.frame = NSRect(x: pad + 72, y: 59, width: inner - 72, height: 20)
-        dividers = [94]
+        dividers = [NSRect(x: 16, y: 94, width: Self.size.width - 32, height: 1)]
         scroll.frame = NSRect(x: pad, y: 95, width: inner, height: Self.size.height - 95 - 12)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true

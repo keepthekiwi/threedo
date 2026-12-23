@@ -59,6 +59,11 @@ final class Prefs {
         get { range("focusAgain", 40...60) }
         set { d.set([newValue.lowerBound, newValue.upperBound], forKey: "focusAgain") }
     }
+    /// Projekte lassen sich mit Rechtsklick markieren und stehen dann auf freien Todo-Plätzen.
+    var markProjects: Bool {
+        get { d.object(forKey: "markProjects") as? Bool ?? true }
+        set { d.set(newValue, forKey: "markProjects") }
+    }
     /// Fragen über der leeren Liste. Eine leere Auswahl zeigt keine.
     var questions: [String] {
         get { d.stringArray(forKey: "questions") ?? Questions.standard() }

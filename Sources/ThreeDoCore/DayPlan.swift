@@ -11,8 +11,11 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
     public var late: Bool
     /// Fokus: 0 keiner, 1 lila, 2 lila und dauerhaft unter den Dreiecken zu lesen.
     public var mark = 0
+    /// Kennung des markierten Projekts, für das es entstanden ist.
+    public var project: String?
 
-    public init(id: String = UUID().uuidString, title: String, done: Bool = false, extra: Bool = false, late: Bool = false) {
+    public init(id: String = UUID().uuidString, title: String, done: Bool = false, extra: Bool = false, late: Bool = false, project: String? = nil) {
+        self.project = project
         self.id = id
         self.title = title
         self.done = done
@@ -30,6 +33,7 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
         late = try c.decodeIfPresent(Bool.self, forKey: .late) ?? false
         let mark = try c.decodeIfPresent(Int.self, forKey: .mark) ?? 0
         self.mark = (0...2).contains(mark) ? mark : 0
+        project = try c.decodeIfPresent(String.self, forKey: .project)
     }
 }
 
@@ -72,9 +76,9 @@ public struct DayPlan: Codable, Equatable, Sendable {
 
     /// Fügt ein Todo hinzu. `false`, wenn die Regel es verbietet oder der Text leer ist.
     @discardableResult
-    public mutating func add(_ title: String) -> Bool {
+    public mutating func add(_ title: String, project: String? = nil) -> Bool {
         guard canAdd, let title = Self.clean(title) else { return false }
-        todos.append(Todo(title: title, extra: nextIsExtra))
+        todos.append(Todo(title: title, extra: nextIsExtra, project: project))
         return true
     }
 
