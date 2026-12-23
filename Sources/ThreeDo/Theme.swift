@@ -110,7 +110,7 @@ enum Draw {
 
     private static let badgeSide: CGFloat = 12.5
     private static let badgeStep: CGFloat = 9.83
-    /// Die Dreiecke der offenen Zusätze sind halb so groß wie die drei des Tages.
+    /// Die Dreiecke der Zusätze sind halb so groß wie die drei des Tages.
     private static let extraSide: CGFloat = badgeSide / 2
     static let extraStep: CGFloat = 6
 
@@ -140,34 +140,50 @@ enum Draw {
     }
 
     /// Die Anzeige neben der Aussparung: drei Dreiecke, jedes zweite auf der Spitze. Jedes steht für eines der drei Todos des Tages:
-    /// offen blau, erledigt grün, noch frei nur ein Umriss. Ein offener Zusatz hängt ein weiteres, halb so großes an. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// offen blau, erledigt grün, noch frei nur ein Umriss. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// Jeder Zusatz hängt ein halb so großes an, für das dasselbe gilt.
     /// Für eine Ansicht, deren y-Achse nach unten zeigt.
     static func badge(center c: CGPoint, plan: DayPlan) {
-        let side = badgeSide, step = badgeStep, h = side * 0.866
-        let top = c.y - h / 2, bottom = c.y + h / 2, slots = Slot.slots(for: plan)
-        let extras = CGFloat(slots.count - DayPlan.limit)
-        let left = c.x - (2 * step + side + extras * extraStep) / 2
+        let h = badgeSide * 0.866, bottom = c.y + h / 2, slots = Slot.slots(for: plan)
+        let main = 2 * badgeStep + badgeSide
+        let left = c.x - (main + CGFloat(Slot.extraWidth(for: plan)) * extraStep) / 2
         if plan.isMainDone {
-            let right = left + 2 * step + side
-            shape([CGPoint(x: left, y: bottom), CGPoint(x: left + side / 2, y: top),
-                   CGPoint(x: right - side / 2, y: top), CGPoint(x: right, y: bottom)], Theme.done, filled: true)
-            check(center: CGPoint(x: (left + right) / 2, y: c.y), scale: 1, color: .black)
-        }
-        // Neben der Fläche mit Haken stehen nur noch die offenen Zusätze.
-        for (i, slot) in slots.enumerated() where !plan.isMainDone || i >= DayPlan.limit {
-            let small = i >= DayPlan.limit, side = small ? extraSide : side, h = side * 0.866
-            // Die Zusätze stehen auf derselben Grundlinie, der erste schmiegt sich an die Schräge des dritten Dreiecks.
-            let x = small ? left + 2 * step + badgeSide + CGFloat(i - DayPlan.limit) * extraStep : left + CGFloat(i) * step
-            let top = bottom - h
-            let (base, tip) = i % 2 == 1 ? (top, bottom) : (bottom, top)
-            let color = switch slot {
-            case .open: Theme.open
-            case .focus: Theme.late
-            case .done: Theme.done
-            case .free: Theme.faint
+            joined(x: left, bottom: bottom, side: badgeSide, step: badgeStep, tipUp: true, line: 1.5)
+        } else {
+            for (i, slot) in slots.prefix(DayPlan.limit).enumerated() {
+                triangle(slot, x: left + CGFloat(i) * badgeStep, bottom: bottom, side: badgeSide, tipUp: i % 2 == 0, line: 1.5)
             }
-            shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free, line: small ? 0.9 : 1.5)
         }
+        // Die Zusätze stehen auf derselben Grundlinie, der erste schmiegt sich an die Schräge des dritten Dreiecks.
+        var place = 0
+        for slot in slots.dropFirst(DayPlan.limit) {
+            let x = left + main + CGFloat(place) * extraStep, tipUp = place % 2 == 1
+            if slot == .trio {
+                joined(x: x, bottom: bottom, side: extraSide, step: extraStep, tipUp: tipUp, line: 0.9)
+            } else {
+                triangle(slot, x: x, bottom: bottom, side: extraSide, tipUp: tipUp, line: 0.9)
+            }
+            place += slot.width
+        }
+    }
+
+    private static func triangle(_ slot: Slot, x: CGFloat, bottom: CGFloat, side: CGFloat, tipUp: Bool, line: CGFloat) {
+        let top = bottom - side * 0.866, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
+        let color = switch slot {
+        case .open: Theme.open
+        case .focus: Theme.late
+        case .done, .trio: Theme.done
+        case .free: Theme.faint
+        }
+        shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free, line: line)
+    }
+
+    /// Drei geschaffte Dreiecke als eine Fläche mit Haken.
+    private static func joined(x: CGFloat, bottom: CGFloat, side: CGFloat, step: CGFloat, tipUp: Bool, line: CGFloat) {
+        let top = bottom - side * 0.866, right = x + 2 * step + side, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
+        shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: right - side / 2, y: tip), CGPoint(x: right, y: base)],
+              Theme.done, line: line)
+        check(center: CGPoint(x: (x + right) / 2, y: (top + bottom) / 2), scale: side / badgeSide, color: .black)
     }
 }
 

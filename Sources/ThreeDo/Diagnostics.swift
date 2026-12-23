@@ -3,11 +3,14 @@ import ThreeDoCore
 
 /// Prüfhilfen. Laufen nur in der Testfassung, die eigene Daten hat und nichts speichert.
 extension AppDelegate {
-    private static func plan(_ titles: [String], done: [Int] = [], then more: [String] = []) -> DayPlan {
+    private static func plan(_ titles: [String], done: [Int] = [], then more: [String] = [], finished: Int = 0) -> DayPlan {
         var p = DayPlan(day: DayPlan.dayKey(Date()))
         for t in titles { p.add(t) }
         for i in done { p.toggle(id: p.todos[i].id) }
-        for t in more { p.add(t) }
+        for (i, t) in more.enumerated() {
+            p.add(t)
+            if i < finished, let last = p.todos.last { p.toggle(id: last.id) }
+        }
         return p
     }
 
@@ -500,8 +503,10 @@ extension AppDelegate {
         let three = rests(62)
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0], then: ["d"]))
         let four = rests(68)
+        toggle(id: plan.todos[3].id)
+        let done = plan.todos[3].done && rests(68)
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
-        check(three && four && rests(62), "Insel: Ein offener Zusatz macht sie breiter, danach wird sie wieder schmal")
+        check(three && four && done && rests(62), "Insel: Ein Zusatz macht sie breiter und bleibt auch abgehakt stehen, ohne ihn ist sie wieder schmal")
         // Im Widget erscheint der untere Teil wie in der Insel erst mit der Maus. Ist die Maus ganz weg, klappt dort auch Aufgeklapptes zu, wie beim Schließen der Insel.
         do {
             replaceForTesting(Self.plan(["a", "b", "c"]))
@@ -880,6 +885,9 @@ extension AppDelegate {
             ("fertig", Self.plan(titles, done: [0, 1, 2])),
             ("haken", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist])),
             ("haken2", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist, L("Water the plants", "Blumen gießen")])),
+            ("zusatz-fertig", Self.plan(titles, done: [0], then: [Self.dentist], finished: 1)),
+            ("zusatz-trio", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist, "x", "y"], finished: 3)),
+            ("zusatz-trio2", Self.plan(titles, done: [0], then: [Self.dentist, "x", "y", "z", "w"], finished: 4)),
             ("zusatz3", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist, L("Water the plants", "Blumen gießen"), L("Buy bread", "Brot kaufen")])),
         ]
         for (name, state) in states {

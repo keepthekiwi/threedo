@@ -82,7 +82,7 @@ private func plan(_ titles: String...) -> DayPlan {
             default: if step % 50 == 0 { p.roll(to: "\(step)") }
             }
             #expect(p.openCount <= max(3, before.openCount) || p.base.count { !$0.done } == before.base.count { !$0.done } + 1)
-            #expect(p.base.count <= 3 && p.openExtraCount <= 3)
+            #expect(p.base.count <= 3 && p.extras.count { !$0.done } <= 3)
         }
     }
 
@@ -198,13 +198,36 @@ private func plan(_ titles: String...) -> DayPlan {
         #expect(Slot.slots(for: p) == [.open, .open, .open])
         p.toggle(id: p.todos[1].id)
         #expect(Slot.slots(for: p) == [.open, .done, .open])
-        // Ein offener Zusatz bekommt einen eigenen Platz, das abgehakte Todo bleibt grün. Erledigt fällt er wieder weg.
+        // Ein offener Zusatz bekommt einen eigenen Platz, das abgehakte Todo bleibt grün. Auch erledigt bleibt er stehen.
         p.add("d")
         #expect(p.openCount == 3 && Slot.slots(for: p) == [.open, .done, .open, .open])
         p.toggle(id: p.todos[3].id)
-        #expect(Slot.slots(for: p) == [.open, .done, .open])
+        #expect(Slot.slots(for: p) == [.open, .done, .open, .done])
         p.remove(id: p.todos[0].id)
-        #expect(Slot.slots(for: p) == [.done, .open, .free])
+        #expect(Slot.slots(for: p) == [.done, .open, .free, .done])
+    }
+
+    @Test func dreiGeschaffteZusaetzeWerdenEineFlaeche() {
+        var p = plan("a", "b", "c")
+        for todo in p.todos { p.toggle(id: todo.id) }
+        func extras() -> [Slot] { Array(Slot.slots(for: p).dropFirst(3)) }
+        for title in ["d", "e", "f"] { p.add(title) }
+        p.toggle(id: p.todos[4].id)
+        #expect(extras() == [.open, .done, .open] && Slot.extraWidth(for: p) == 3)
+        p.toggle(id: p.todos[3].id)
+        p.toggle(id: p.todos[5].id)
+        #expect(extras() == [.trio] && Slot.extraWidth(for: p) == 3)
+        p.add("g")
+        #expect(extras() == [.trio, .open] && Slot.extraWidth(for: p) == 4)
+        // Weitere geschaffte gehen in derselben Fläche auf: Die Anzeige bleibt kurz.
+        p.toggle(id: p.todos[6].id)
+        for title in ["h", "i"] {
+            p.add(title)
+            p.toggle(id: p.todos[p.todos.count - 1].id)
+        }
+        #expect(p.extras.count == 6 && extras() == [.trio])
+        p.toggle(id: p.todos[3].id)
+        #expect(extras() == [.trio, .open, .done, .done])
     }
 
     @Test func fokusSchaltetWeiterUndHeftetHoechstensEinesAn() {

@@ -57,7 +57,6 @@ public struct DayPlan: Codable, Equatable, Sendable {
     public var base: [Todo] { todos.filter { !$0.extra } }
     public var extras: [Todo] { todos.filter(\.extra) }
     public var openCount: Int { todos.count { !$0.done } }
-    public var openExtraCount: Int { todos.count { $0.extra && !$0.done } }
 
     /// Die drei Todos des Tages sind geschafft, auch wenn noch Zusätze offen sind. Bei weniger als drei geplanten gilt
     /// das, sobald gar nichts mehr offen ist.
