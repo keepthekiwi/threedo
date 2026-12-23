@@ -119,13 +119,30 @@ public enum Slot: Equatable, Sendable {
     case free, open, done
     /// Offen und im Fokus.
     case focus
+    /// Geschaffte Zusätze, drei zu einer Fläche mit Haken verbunden, so breit wie drei Plätze.
+    case trio
 
-    /// Zuerst die drei Todos des Tages in ihrer Reihenfolge, wie in den oberen Zeilen der Liste. Dahinter je ein Platz
-    /// für jeden offenen Zusatz. Erledigte Zusätze fallen weg, sonst würde die Anzeige über den Tag immer länger.
-    /// Mehr als drei Zusätze können nicht offen sein, es sind also höchstens sechs Plätze.
+    /// Zuerst die drei Todos des Tages in ihrer Reihenfolge, wie in den oberen Zeilen der Liste. Dahinter die Zusätze.
+    /// Je drei geschaffte Zusätze gehen in einer gemeinsamen Fläche auf, sonst würde die Anzeige über den Tag immer länger.
+    /// Einzeln bleiben höchstens zwei geschaffte und drei offene.
     public static func slots(for plan: DayPlan) -> [Slot] {
         func slot(_ todo: Todo) -> Slot { todo.done ? .done : todo.mark > 0 ? .focus : .open }
         let slots = plan.base.prefix(DayPlan.limit).map(slot)
-        return slots + Array(repeating: .free, count: DayPlan.limit - slots.count) + plan.extras.filter { !$0.done }.map(slot)
+        return slots + Array(repeating: .free, count: DayPlan.limit - slots.count) + extras(for: plan)
     }
+
+    private static func extras(for plan: DayPlan) -> [Slot] {
+        let done = plan.extras.count(where: \.done)
+        var joined = done - done % 3
+        let single = plan.extras.filter { todo in
+            guard todo.done, joined > 0 else { return true }
+            joined -= 1
+            return false
+        }
+        return (done >= 3 ? [.trio] : []) + single.map { $0.done ? .done : $0.mark > 0 ? .focus : .open }
+    }
+
+    /// So viele kleine Dreiecke ist der Platz breit.
+    public var width: Int { self == .trio ? 3 : 1 }
+    public static func extraWidth(for plan: DayPlan) -> Int { extras(for: plan).reduce(0) { $0 + $1.width } }
 }

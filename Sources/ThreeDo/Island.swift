@@ -167,10 +167,10 @@ final class IslandView: NSView {
 
     /// Breite in Ruhe mit drei Dreiecken.
     static let baseWidth: CGFloat = 62
-    /// Jeder offene Zusatz macht Platz für ein weiteres, kleineres Dreieck.
+    /// Jeder Zusatz macht Platz für ein weiteres, kleineres Dreieck.
     /// Breite in der Menüleiste. Ein angehefteter Task macht sie nicht breiter, damit er dort keine Symbole verdeckt.
     private var tabWidth: CGFloat {
-        asksFocus ? BadgeView.textWidth + 32 : Self.baseWidth + CGFloat(plan.openExtraCount) * Draw.extraStep
+        asksFocus ? BadgeView.textWidth + 32 : Self.baseWidth + CGFloat(Slot.extraWidth(for: plan)) * Draw.extraStep
     }
     /// Breite des Streifens unter der Menüleiste, der den angehefteten Task zeigt. Ohne Task null.
     private var stripWidth: CGFloat {
