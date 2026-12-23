@@ -1,0 +1,307 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import ThreeDoCore
+
+private func plan(_ titles: String...) -> DayPlan {
+    var p = DayPlan(day: "2026-12-23")
+    for t in titles { p.add(t) }
+    return p
+}
+
+@Suite struct Regel {
+    @Test func viertesTodoWirdAbgelehnt() {
+        var p = plan("a", "b", "c")
+        #expect(!p.canAdd)
+        let added = p.add("d")
+        #expect(!added)
+        #expect(p.todos.map(\.title) == ["a", "b", "c"])
+    }
+
+    @Test func einesAbgehaktEinesNeuAlsZusatz() {
+        var p = plan("a", "b", "c")
+        p.toggle(id: p.todos[1].id)
+        let first = p.add("d")
+        let second = p.add("e")
+        #expect(first && !second)
+        #expect(p.base.map(\.title) == ["a", "b", "c"])
+        #expect(p.extras.map(\.title) == ["d"])
+    }
+
+    @Test func abgehakterZusatzMachtWiederPlatz() {
+        var p = plan("a", "b", "c")
+        p.toggle(id: p.todos[0].id)
+        p.add("d")
+        p.toggle(id: p.extras[0].id)
+        let added = p.add("e")
+        #expect(added && p.extras.map(\.title) == ["d", "e"])
+    }
+
+    @Test func hakenZuruecknehmenNurWennPlatzIst() {
+        var p = plan("a", "b", "c")
+        let id = p.todos[0].id
+        p.toggle(id: id)
+        let back = p.toggle(id: id)
+        #expect(back && p.openCount == 3)
+        p.toggle(id: id)
+        p.add("d")
+        // Bei einem der drei des Tages geht es immer, auch wenn dann vier offen sind.
+        let main = p.toggle(id: id)
+        #expect(main && p.openCount == 4)
+        // Bei einem Zusatz nur, wenn weniger als drei offen sind.
+        let extra = p.extras[0].id
+        p.toggle(id: extra)
+        let blocked = p.toggle(id: extra)
+        #expect(!blocked && p.openCount == 3)
+        p.toggle(id: id)
+        let free = p.toggle(id: extra)
+        #expect(free && p.openCount == 3)
+    }
+
+    @Test func vorDemDrittenTodoIstNichtsEinZusatz() {
+        var p = plan("a")
+        p.toggle(id: p.todos[0].id)
+        p.add("b")
+        p.add("c")
+        #expect(p.extras.isEmpty)
+        let added = p.add("d")
+        #expect(added && p.extras.count == 1)
+    }
+
+    /// Zehntausend zufällige Schritte: Über drei offene geht es nur durch die drei des Tages.
+    @Test func regelHaeltBeiZufaelligenSchritten() {
+        var rng = SystemRandomNumberGenerator()
+        var p = DayPlan(day: "0")
+        for step in 0..<10_000 {
+            let before = p
+            let id = p.todos.randomElement(using: &rng)?.id ?? ""
+            switch Int.random(in: 0..<10, using: &rng) {
+            case 0..<5: p.add("t\(step)")
+            case 5..<8: p.toggle(id: id)
+            case 8: Bool.random(using: &rng) ? p.remove(id: id) : { p.move(id: id, onto: p.todos.randomElement()?.id ?? "") }()
+            default: if step % 50 == 0 { p.roll(to: "\(step)") }
+            }
+            #expect(p.openCount <= max(3, before.openCount) || p.base.count { !$0.done } == before.base.count { !$0.done } + 1)
+            #expect(p.base.count <= 3 && p.openExtraCount <= 3)
+        }
+    }
+
+    @Test func umsortierenBleibtInDerGruppe() {
+        var p = plan("a", "b", "c")
+        p.toggle(id: p.todos[0].id)
+        p.add("d")
+        p.toggle(id: p.todos[1].id)
+        p.add("e")
+        func id(_ t: String) -> String { p.todos.first { $0.title == t }!.id }
+        p.move(id: id("a"), onto: id("c"))
+        #expect(p.base.map(\.title) == ["b", "c", "a"] && p.base[2].done)
+        p.move(id: id("a"), onto: id("b"))
+        #expect(p.base.map(\.title) == ["a", "b", "c"])
+        p.move(id: id("e"), onto: id("d"))
+        #expect(p.extras.map(\.title) == ["e", "d"])
+        let before = p
+        let crossed = p.move(id: id("e"), onto: id("a"))
+        #expect(!crossed && p == before)
+    }
+
+    @Test func textWirdBereinigt() {
+        var p = plan("  Rechnung\n schreiben \t")
+        #expect(p.todos[0].title == "Rechnung schreiben")
+        let empty = p.add(" \n ")
+        let renamed = p.rename(id: p.todos[0].id, to: "  ")
+        #expect(!empty && !renamed && p.todos.count == 1)
+        #expect(DayPlan.clean(String(repeating: "x", count: 500))?.count == DayPlan.maxTitleLength)
+    }
+}
+
+@Suite struct Tageswechsel {
+    @Test func neuerTagBeginntLeer() {
+        var p = plan("a", "b", "c")
+        p.toggle(id: p.todos[0].id)
+        p.add("d")
+        let rolled = p.roll(to: "2026-12-24")
+        #expect(rolled && p.todos.isEmpty)
+        #expect(p.canAdd && !p.nextIsExtra)
+    }
+
+    @Test func gleicherTagAendertNichts() {
+        var p = plan("a")
+        p.toggle(id: p.todos[0].id)
+        let rolled = p.roll(to: "2026-12-23")
+        #expect(!rolled && p.todos.count == 1)
+    }
+
+    @Test func tagNachOrtszeit() {
+        let date = Date(timeIntervalSince1970: 1_798_068_600) // 2026-12-23 23:30 UTC
+        #expect(DayPlan.dayKey(date, timeZone: TimeZone(identifier: "UTC")!) == "2026-12-23")
+        #expect(DayPlan.dayKey(date, timeZone: TimeZone(identifier: "Asia/Tokyo")!) == "2026-12-24")
+    }
+}
+
+@Suite struct Liste {
+    @Test func leererTagZeigtDreiPlaetze() {
+        #expect(ListItem.items(for: plan()) == [.add, .free, .free])
+    }
+
+    @Test func vollerTagHatKeineZeileZumHinzufuegen() {
+        let p = plan("a", "b", "c")
+        #expect(ListItem.items(for: p) == p.todos.map(ListItem.todo))
+    }
+
+    @Test func fusszeileBleibtBeiDreiOffenenLeer() {
+        var p = plan("a", "b", "c")
+        #expect(PlanSummary.headline(p) == "")
+        p.toggle(id: p.todos[0].id)
+        #expect(PlanSummary.headline(p) == "2 still open")
+    }
+
+    @Test func entferntesHaupttodoMachtSeinenPlatzWiederFrei() {
+        var p = plan("a", "b", "c")
+        p.toggle(id: p.todos[1].id)
+        p.add("d")
+        // a, c und d sind offen. c wird entfernt: Oben ist ein Platz frei, nicht bei den Zusätzen.
+        p.remove(id: p.todos[2].id)
+        let (a, b, d) = (p.todos[0], p.todos[1], p.todos[2])
+        #expect(ListItem.items(for: p) == [.todo(a), .todo(b), .add, .heading("Extra"), .todo(d)])
+        #expect(Slot.slots(for: p) == [.open, .done, .free, .open])
+        let added = p.add("e")
+        #expect(added && p.base.map(\.title) == ["a", "b", "e"] && p.extras.map(\.title) == ["d"])
+        #expect(ListItem.items(for: p) == [.todo(a), .todo(b), .todo(p.base[2]), .heading("Extra"), .todo(d)])
+        // Das erledigte entfernen, während drei offen sind: Der Platz bei den dreien lässt sich trotzdem füllen.
+        p.remove(id: b.id)
+        #expect(p.isFull && ListItem.items(for: p) == [.todo(a), .todo(p.base[1]), .add, .heading("Extra"), .todo(d)])
+        let replaced = p.add("f")
+        #expect(replaced && p.base.map(\.title) == ["a", "e", "f"] && p.openCount == 4)
+        // Danach gilt die Regel wieder: Erst wenn weniger als drei offen sind, ist Platz für einen Zusatz.
+        let extra = p.add("g")
+        p.toggle(id: a.id)
+        let still = p.add("g")
+        #expect(!extra && !still && p.openCount == 3 && !ListItem.items(for: p).contains(.add))
+        p.toggle(id: d.id)
+        let free = p.add("g")
+        #expect(free && p.openCount == 3 && p.extras.map(\.title) == ["d", "g"])
+    }
+
+    @Test func dreiGeschafftAuchMitOffenemZusatz() {
+        #expect(!plan().isMainDone)
+        var p = plan("a", "b", "c")
+        for todo in p.todos.prefix(2) { p.toggle(id: todo.id) }
+        p.add("d")
+        #expect(!p.isMainDone)
+        p.toggle(id: p.todos[2].id)
+        #expect(p.isMainDone && p.openCount == 1 && Slot.slots(for: p) == [.done, .done, .done, .open])
+        // Ein gelöschtes Haupttodo macht seinen Platz frei: Dann sind es keine drei geschafften mehr.
+        p.remove(id: p.todos[0].id)
+        #expect(!p.isMainDone)
+        var one = plan("a")
+        one.toggle(id: one.todos[0].id)
+        #expect(one.isMainDone)
+    }
+
+    @Test func plaetzeDerAnzeige() {
+        #expect(Slot.slots(for: plan()) == [.free, .free, .free])
+        #expect(Slot.slots(for: plan("a")) == [.open, .free, .free])
+        var p = plan("a", "b", "c")
+        #expect(Slot.slots(for: p) == [.open, .open, .open])
+        p.toggle(id: p.todos[1].id)
+        #expect(Slot.slots(for: p) == [.open, .done, .open])
+        // Ein offener Zusatz bekommt einen eigenen Platz, das abgehakte Todo bleibt grün. Erledigt fällt er wieder weg.
+        p.add("d")
+        #expect(p.openCount == 3 && Slot.slots(for: p) == [.open, .done, .open, .open])
+        p.toggle(id: p.todos[3].id)
+        #expect(Slot.slots(for: p) == [.open, .done, .open])
+        p.remove(id: p.todos[0].id)
+        #expect(Slot.slots(for: p) == [.done, .open, .free])
+    }
+
+    @Test func fokusSchaltetWeiterUndHeftetHoechstensEinesAn() {
+        var p = plan("a", "b", "c")
+        let (a, b) = (p.todos[0].id, p.todos[1].id)
+        p.cycleMark(id: a)
+        #expect(p.todos[0].mark == 1 && p.pinned == nil && Slot.slots(for: p) == [.focus, .open, .open])
+        p.cycleMark(id: a)
+        #expect(p.pinned?.id == a)
+        p.cycleMark(id: b)
+        p.cycleMark(id: b)
+        #expect(p.pinned?.id == b && p.todos[0].mark == 1 && Slot.slots(for: p) == [.focus, .focus, .open])
+        p.cycleMark(id: b)
+        #expect(p.pinned == nil && p.todos[1].mark == 0)
+        // Abhaken beendet den Fokus, und Erledigtes bekommt keinen.
+        p.toggle(id: a)
+        let marked = p.cycleMark(id: a)
+        #expect(!marked && p.todos[0].mark == 0 && Slot.slots(for: p) == [.done, .open, .open])
+        p.add("z")
+        p.cycleMark(id: p.extras[0].id)
+        #expect(Slot.slots(for: p) == [.done, .open, .open, .focus])
+    }
+
+    @Test func zusatzStehtUnterDenDreien() {
+        var p = plan("a", "b", "c")
+        p.toggle(id: p.todos[0].id)
+        #expect(ListItem.items(for: p) == p.base.map(ListItem.todo) + [.heading("Extra"), .add])
+        p.add("d")
+        #expect(ListItem.items(for: p) == p.base.map(ListItem.todo) + [.heading("Extra"), .todo(p.extras[0])])
+    }
+
+    @Test func langeListeKuerztNurErledigte() {
+        var p = plan("a", "b", "c")
+        for i in 0..<9 {
+            p.toggle(id: p.todos.last!.id)
+            p.add("z\(i)")
+        }
+        let items = ListItem.items(for: p)
+        #expect(items.contains(.heading("Extra · 4 more done")))
+        for todo in p.todos where !todo.done { #expect(items.contains(.todo(todo))) }
+    }
+}
+
+@Suite struct Datei {
+    private func temp() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("threedo-\(UUID().uuidString)/todos.json")
+    }
+
+    @Test func speichernUndLesen() throws {
+        let file = PlanFile(url: temp())
+        defer { try? FileManager.default.removeItem(at: file.url.deletingLastPathComponent()) }
+        #expect(file.load() == nil)
+        var p = plan("Müll rausbringen", "b", "c")
+        p.toggle(id: p.todos[0].id)
+        p.add("Zusatz")
+        try file.save(p)
+        #expect(file.load() == p)
+    }
+
+    @Test func defekteDateiWirdAufgehoben() throws {
+        let file = PlanFile(url: temp())
+        let dir = file.url.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data("kaputt".utf8).write(to: file.url)
+        #expect(file.load() == nil)
+        let left = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(left.count == 1 && left[0].contains("defekt"))
+    }
+}
+
+@Suite struct Platz {
+    let screen = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+
+    @Test func rechtsNebenDemNachbarn() {
+        let island = CGRect(x: 650, y: 966, width: 300, height: 34)
+        let edge = IslandPlacement.neighborMaxX(windows: [island], screen: screen)
+        #expect(edge == 950)
+        #expect(IslandPlacement.x(width: 46, screen: screen, notchMaxX: 900, neighborMaxX: edge) == 956)
+    }
+
+    @Test func aufgeklappteInselUndAndereBildschirmeZaehlenNicht() {
+        let open = CGRect(x: 550, y: 600, width: 500, height: 400)
+        let other = CGRect(x: -900, y: 970, width: 90, height: 30)
+        #expect(IslandPlacement.neighborMaxX(windows: [open, other], screen: screen) == nil)
+    }
+
+    @Test func ohneNachbarAnDerAussparungOderMittig() {
+        #expect(IslandPlacement.x(width: 46, screen: screen, notchMaxX: 900, neighborMaxX: nil) == 906)
+        #expect(IslandPlacement.x(width: 46, screen: screen, notchMaxX: nil, neighborMaxX: nil) == 777)
+        #expect(IslandPlacement.x(width: 340, screen: screen, notchMaxX: nil, neighborMaxX: 1550) == 1260)
+    }
+}

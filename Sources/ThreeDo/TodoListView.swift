@@ -1,0 +1,780 @@
+import AppKit
+import ThreeDoCore
+
+/// Was Insel und Widget mit dem Plan tun können. Die Regel selbst steckt in `DayPlan`.
+@MainActor
+protocol TodoActions: AnyObject {
+    func toggle(id: String)
+    /// Rechtsklick auf den Kreis: Fokus weiterschalten.
+    func cycleMark(id: String)
+    func add(_ title: String)
+    func rename(id: String, to title: String)
+    func remove(id: String)
+    func move(id: String, onto target: String)
+    func addProject(_ title: String)
+    /// Ein Todo eines vergangenen Tages nachtragen oder das zurücknehmen.
+    func toggle(day: String, id: String)
+    /// "Vortage" geht auf: Nachgetragenes fällt jetzt aus der Liste.
+    func refreshPast()
+    func openSettings(below frame: NSRect)
+    func openHistory(near frame: NSRect)
+    func openHistory(near frame: NSRect, period: Period)
+    /// Klick auf "Fokus?".
+    func answerFocus()
+    /// Die leere Liste geht auf: eine andere Frage zeigen.
+    func nextQuestion()
+    func quit()
+}
+
+/// Die Liste der Todos samt Eingabefeld. Insel und Widget zeigen dieselbe Liste.
+final class TodoListView: NSView, NSTextFieldDelegate {
+    /// Die Liste, in der gerade oder zuletzt getippt wurde.
+    private(set) static weak var typing: TodoListView?
+
+    enum Target: Equatable {
+        case new
+        case newProject
+        /// Ein Todo oder ein Projekt.
+        case existing(String)
+    }
+
+    var plan = DayPlan(day: "") {
+        didSet {
+            guard plan != oldValue else { return }
+            // Ändert sich die Liste mitten im Ziehen, wird es abgebrochen.
+            drag = nil
+            // Das Todo, das gerade bearbeitet wird, gibt es nicht mehr.
+            if case .existing(let id)? = editing, title(of: id) == nil { finishEditing(commit: false) }
+            sync()
+        }
+    }
+    var projects = Projects() {
+        didSet {
+            guard projects != oldValue else { return }
+            drag = nil
+            // Ein neues Projekt kommt ans Ende, dorthin rollt der Ausschnitt mit.
+            if projectsOpen { offset = projects.items.count > oldValue.items.count ? lastOffset : min(offset, lastOffset) }
+            if case .existing(let id)? = editing, title(of: id) == nil { finishEditing(commit: false) }
+            sync()
+            if projectsOpen, projects.items.count != oldValue.items.count { heightChanged() }
+        }
+    }
+    /// Offen gebliebene Todos vergangener Tage.
+    var past: [PastTodo] = [] {
+        didSet {
+            guard past != oldValue else { return }
+            if openSection == .past { offset = min(offset, lastOffset) }
+            sync()
+            if openSection == .past, past.count != oldValue.count { heightChanged() }
+        }
+    }
+    /// Der aufgeklappte Teil. Das gilt nur für diese Liste und wird nicht gespeichert.
+    var openSection: ListItem.Section? {
+        didSet {
+            guard openSection != oldValue else { return }
+            offset = 0
+            scrolled = 0
+            showsAll = false
+            sync()
+            heightChanged(shrink: true)
+        }
+    }
+    var projectsOpen: Bool { openSection == .projects }
+
+    /// Der untere Teil ("Projekte & Next", "Vortage") erscheint erst, wenn die Maus dorthin kommt.
+    var hidesLower = false { didSet { if hidesLower != oldValue { sync() } } }
+    private var lowerShown = false
+    /// Was als Nächstes gelten soll. Bis dahin vergeht ein Moment, damit beim Vorbeifahren nichts zuckt.
+    private var lowerWanted = false
+    var showsLower: Bool { !hidesLower || lowerShown || openSection != nil }
+    private var lowerTop: CGFloat { rects()[todoItems.count].minY }
+    /// Nur für Prüfungen: verlangsamt das Überblenden.
+    var slowdown = 1.0
+
+    private func wantLower(_ on: Bool) {
+        guard hidesLower, on != lowerWanted else { return }
+        lowerWanted = on
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(applyLower), object: nil)
+        perform(#selector(applyLower), with: nil, afterDelay: on ? 0.12 : 0.5)
+    }
+
+    @objc private func applyLower() { setLower(lowerWanted) }
+
+    func setLower(_ on: Bool) {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(applyLower), object: nil)
+        lowerWanted = on
+        guard on != lowerShown else { return }
+        // Während des Ziehens bleibt die Liste, wie sie ist.
+        guard drag == nil else { return lowerWanted = lowerShown }
+        let before = showsLower
+        lowerShown = on
+        guard showsLower != before else { return }
+        // Die alten Zeilen blenden aus, während die neuen schon dastehen und einblenden.
+        let kept = todoItems.count, old = Array(views.dropFirst(kept))
+        views.removeLast(old.count)
+        hovered = nil
+        sync()
+        fade(old, to: 0) { old.forEach { $0.removeFromSuperview() } }
+        fade(Array(views.dropFirst(kept)), to: 1)
+        heightChanged(shrink: true)
+    }
+
+    private func fade(_ views: [NSView], to alpha: CGFloat, then done: @escaping @MainActor () -> Void = {}) {
+        for v in views { v.alphaValue = 1 - alpha }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.22 * slowdown
+            for v in views { v.animator().alphaValue = alpha }
+        }, completionHandler: { MainActor.assumeIsolated(done) })
+    }
+    /// Alle Projekte stehen auf einmal da statt nur zehn.
+    private var showsAll = false
+    /// Wie viele Projekte dafür auf den Bildschirm passen. Fenster und Liste wachsen nach unten.
+    private var fitting: Int? {
+        guard showsAll else { return nil }
+        guard let window, let screen = window.screen ?? NSScreen.main else { return ListItem.visibleProjects }
+        // Kopf, Fußzeile, beide Überschriften, Strich, Eingabe und Knopf.
+        let rest = todoItems.reduce(questionHeight + 250) { $0 + height(of: $1) + Self.gap }
+        return max(ListItem.visibleProjects, Int((window.frame.maxY - screen.visibleFrame.minY - rest) / 30))
+    }
+    /// Erste sichtbare Zeile im aufgeklappten Teil.
+    private var offset = 0
+    private var lastOffset: Int {
+        switch openSection {
+        case .projects: ListItem.lastOffset(projects, all: fitting)
+        case .past: ListItem.lastOffset(past, today: plan.day)
+        case nil: 0
+        }
+    }
+    private var scrolled: CGFloat = 0
+    /// Steht über der leeren Liste und bleibt, bis die erste Eingabe zu Ende ist, damit beim Tippen nichts springt.
+    var question: String? {
+        didSet {
+            guard question != oldValue else { return }
+            questionView.text = question ?? ""
+            sync()
+            heightChanged()
+        }
+    }
+    /// Die Höhe hat sich geändert, ohne dass sich der Plan geändert hat. `true`: Die Insel darf gleich kleiner werden.
+    var onHeight: ((Bool) -> Void)?
+    private func heightChanged(shrink: Bool = false) { onHeight?(shrink || (openSection == nil && editing == nil)) }
+    private var keepsQuestion = false
+    private let questionView = QuestionView(frame: .zero)
+    var showsQuestion: Bool { question != nil && (plan.todos.isEmpty || keepsQuestion) }
+    private var questionHeight: CGFloat { showsQuestion ? questionView.height + 10 : 0 }
+
+    let rowHeight: CGFloat
+    /// So viel Platz bleibt zugeklappt rechts in der letzten Zeile ("Vortage") frei. Dort stehen in der Insel die Knöpfe.
+    var cornerRoom: CGFloat = 0
+    weak var actions: TodoActions?
+    /// Beginn und Ende der Eingabe. Die Insel bleibt so lange offen.
+    var onEditing: ((Bool) -> Void)?
+    /// Der Text im Eingabefeld hat sich geändert.
+    var onTyping: (() -> Void)?
+    /// Klick außerhalb des Fensters während der Eingabe. Der Text ist da schon übernommen.
+    var onClickOutside: (() -> Void)?
+
+    /// Eine Zeile wurde losgelassen.
+    var onDragEnd: (() -> Void)?
+    /// Eine Zeile wird gerade an eine andere Stelle gezogen.
+    private struct Drag {
+        let id: String
+        /// Zeilen, deren Plätze sie einnehmen darf: die drei des Tages, die Zusätze oder die Projekte. Der Strich gehört nicht dazu.
+        let group: [Int]
+        /// Bisheriger und neuer Platz in `group`.
+        let start: Int
+        var target: Int
+    }
+    private var drag: Drag?
+    private var pressedTodo: String?
+    var isDragging: Bool { drag != nil }
+
+    private(set) var editing: Target?
+    private(set) var field: NSTextField?
+    /// Text zu Beginn der Eingabe.
+    private var startText = ""
+    /// Beobachter für Klicks außerhalb, nur während der Eingabe angemeldet. Für Mausklicks braucht das keine Freigabe.
+    private var clickMonitors: [Any] = []
+    private var views: [ItemView] = []
+    private var hovered: Int? {
+        didSet { if hovered != oldValue { for (i, v) in views.enumerated() { v.hovered = hovered == i }; syncClose() } }
+    }
+    /// Die Maus steht in der überfahrenen Zeile auf dem (x).
+    private var closeHot = false {
+        didSet { if closeHot != oldValue { syncClose() } }
+    }
+    private var pressed: ListItem?
+    private var pressPoint = NSPoint.zero
+    private var tracking: NSTrackingArea?
+    private var toolTipState: [String] = []
+
+    private static let gap: CGFloat = 2
+    private static let headingHeight: CGFloat = 24
+
+    init(rowHeight: CGFloat) {
+        self.rowHeight = rowHeight
+        super.init(frame: .zero)
+        addSubview(questionView)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: Aufbau
+
+    var items: [ListItem] {
+        guard showsLower else { return todoItems + [.peek] }
+        return todoItems + ListItem.items(for: projects, open: projectsOpen, offset: offset, all: fitting)
+            + ListItem.items(for: past, today: plan.day, open: openSection == .past, offset: offset)
+    }
+    /// Der obere Teil ohne die aufklappbaren.
+    var todoItems: [ListItem] { ListItem.items(for: plan) }
+
+    private func title(of id: String) -> String? {
+        plan.todos.first { $0.id == id }?.title ?? projects.items.first { $0.id == id }?.title
+    }
+
+    /// Kennung und Text einer Zeile, die sich bearbeiten, ziehen und löschen lässt.
+    private func entry(_ item: ListItem) -> (id: String, title: String, group: Int)? {
+        switch item {
+        case .todo(let todo): (todo.id, todo.title, todo.extra ? 1 : 0)
+        case .project(let project, _): (project.id, project.title, 2)
+        default: nil
+        }
+    }
+
+    /// Was rechts neben dem Text noch steht: der Tag oder das Alter.
+    private func extraWidth(_ item: ListItem) -> CGFloat {
+        switch item {
+        case .past: ItemView.dayWidth
+        case .project(let project, _): Draw.width(project.age(today: plan.day), font: Theme.font(11)) + 10
+        default: 0
+        }
+    }
+
+    private func text(of item: ListItem) -> String? {
+        if case .past(let past) = item { return past.todo.title }
+        return entry(item)?.title
+    }
+
+    private func height(of item: ListItem) -> CGFloat {
+        switch item {
+        case .heading: Self.headingHeight
+        case .section: Self.headingHeight + 6
+        case .project, .addProject, .past, .week: 28
+        case .all: 24
+        case .more: 18
+        case .line: 9
+        case .peek: 16
+        case .todo, .add, .free: rowHeight
+        }
+    }
+
+    var preferredHeight: CGFloat {
+        items.reduce(questionHeight - Self.gap) { $0 + height(of: $1) + Self.gap }
+    }
+
+    func rects() -> [NSRect] {
+        var y = questionHeight
+        var rects = items.map { item in
+            let h = height(of: item)
+            defer { y += h + Self.gap }
+            return NSRect(x: 0, y: y, width: bounds.width, height: h)
+        }
+        if openSection == nil, showsLower, let last = rects.indices.last { rects[last].size.width -= cornerRoom }
+        return rects
+    }
+
+    /// Nicht `resizeSubviews`: Das ruft macOS nicht auf, solange die Liste noch keine einzige Zeile hat.
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { sync() }
+    }
+
+    /// Nur für Prüfungen: die Zeilen, die wirklich zu sehen sind.
+    var shownForTesting: [ListItem] { views.filter { !$0.isHidden && $0.frame.height > 1 }.compactMap(\.item) }
+
+    /// Bringt die Zeilen auf den aktuellen Stand. Gezeichnet wird nur, was sich geändert hat.
+    private func sync() {
+        guard bounds.width > 1 else { return }
+        let items = items, rects = rects()
+        questionView.isHidden = !showsQuestion
+        questionView.frame = NSRect(x: 8, y: 2, width: bounds.width - 16, height: questionView.height)
+        while views.count < items.count {
+            let v = ItemView(frame: .zero)
+            addSubview(v, positioned: .below, relativeTo: field)
+            views.append(v)
+        }
+        while views.count > items.count { views.removeLast().removeFromSuperview() }
+        // Nach dem Löschen kann unter der Maus eine Zeile liegen, die sich nicht anklicken lässt.
+        if let h = hovered, !isClickable(h, in: items) { hovered = nil }
+        for (i, v) in views.enumerated() {
+            v.frame = rects[i]
+            v.today = plan.day
+            v.item = items[i]
+            v.lifted = false
+            v.editing = isEdited(items[i])
+            if v.editing { field?.frame = fieldFrame(rects[i]) }
+        }
+        syncToolTips(items, rects)
+    }
+
+    /// Gekürzte Texte zeigt macOS beim Verweilen ganz. Besitzer ist die Ansicht selbst, denn macOS hält ihn nicht fest.
+    private func syncToolTips(_ items: [ListItem], _ rects: [NSRect]) {
+        let font = Theme.font(13, .medium)
+        var state: [String] = [], areas: [NSRect] = []
+        for (item, rect) in zip(items, rects) {
+            guard let title = text(of: item), Draw.width(title, font: font) > rect.width - ItemView.titleX - 12 - extraWidth(item) else { continue }
+            state.append("\(rect)\(title)")
+            areas.append(rect)
+        }
+        guard state != toolTipState else { return }
+        toolTipState = state
+        removeAllToolTips()
+        for area in areas { addToolTip(area, owner: self, userData: nil) }
+    }
+
+    private func isEdited(_ item: ListItem) -> Bool {
+        switch (editing, item) {
+        case (.new?, .add): true
+        case (.newProject?, .addProject): true
+        case (.existing(let id)?, _): entry(item)?.id == id
+        default: false
+        }
+    }
+
+    private func index(at p: NSPoint) -> Int? {
+        let items = items
+        return rects().firstIndex { $0.contains(p) }.flatMap { isClickable($0, in: items) ? $0 : nil }
+    }
+
+    private func isClickable(_ i: Int, in items: [ListItem]) -> Bool {
+        guard items.indices.contains(i) else { return false }
+        return switch items[i] {
+        case .todo, .add, .section, .project, .addProject, .past, .all, .peek: true
+        case .free, .heading, .week, .more, .line: false
+        }
+    }
+
+    private func isOnClose(_ p: NSPoint) -> Bool { p.x >= bounds.width - ItemView.closeWidth }
+
+    private func syncClose() {
+        for (i, v) in views.enumerated() { v.closeHot = closeHot && hovered == i }
+    }
+
+    // MARK: Eingabe
+
+    private func fieldFrame(_ row: NSRect) -> NSRect {
+        let h = Draw.lineHeight(Theme.font(13, .medium)) + 2
+        // Das Feld rückt seinen Text selbst um zwei Punkte ein.
+        return NSRect(x: ItemView.titleX - 2, y: row.midY - h / 2, width: row.width - ItemView.titleX - 8, height: h)
+    }
+
+    /// Es steht angefangener Text im Feld, den ein Schließen mitten im Satz abschneiden würde.
+    var hasUnfinishedText: Bool {
+        guard let field else { return false }
+        let text = field.currentEditor()?.string ?? field.stringValue
+        return text != startText && DayPlan.clean(text) != nil
+    }
+
+    func controlTextDidChange(_ obj: Notification) { onTyping?() }
+
+    private func watchClicks(_ on: Bool) {
+        clickMonitors.forEach(NSEvent.removeMonitor)
+        clickMonitors = []
+        guard on else { return }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        // Klicks in anderen Apps ...
+        if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in self?.clickedOutside() }) { clickMonitors.append(m) }
+        // ... und in den übrigen Fenstern von ThreeDo.
+        if let m = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { [weak self] event in
+            if let self, let other = event.window, other !== self.window { self.clickedOutside() }
+            return event
+        }) { clickMonitors.append(m) }
+    }
+
+    func clickedOutside() {
+        finishEditing(commit: true)
+        onClickOutside?()
+    }
+
+    func beginEditing(_ target: Target) {
+        finishEditing(commit: true)
+        guard let window = window as? ToolPanel else { return }
+        var text = ""
+        switch target {
+        case .new:
+            guard plan.canAdd else { return }
+        case .existing(let id):
+            guard let title = title(of: id) else { return }
+            text = title
+        case .newProject:
+            offset = lastOffset
+        }
+        let field = NSTextField(string: text)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.font = Theme.font(13, .medium)
+        field.textColor = Theme.textPrimary
+        field.placeholderString = target == .newProject ? L("What comes next?", "Was kommt als Nächstes?") : L("What needs doing?", "Was steht an?")
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.delegate = self
+        self.field = field
+        Self.typing = self
+        startText = text
+        editing = target
+        if showsQuestion { keepsQuestion = true }
+        hovered = nil
+        addSubview(field)
+        sync()
+        onEditing?(true)
+        window.acceptsTyping = true
+        window.makeKey()
+        window.makeFirstResponder(field)
+        // Cursor ans Ende. Sonst wäre alles markiert, und der erste Buchstabe würde den Text ersetzen.
+        field.currentEditor()?.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        watchClicks(true)
+    }
+
+    /// Beendet die Eingabe. Geht der Fokus verloren, wird der Text übernommen, damit nichts verschwindet.
+    func finishEditing(commit: Bool, keepKeyboard: Bool = false, continues: Bool = false) {
+        guard let target = editing, let field else { return }
+        let text = field.stringValue
+        watchClicks(false)
+        // Erst abmelden: Das Entfernen des Feldes meldet selbst noch einmal ein Ende der Eingabe.
+        editing = nil
+        self.field = nil
+        field.delegate = nil
+        field.removeFromSuperview()
+        (window as? ToolPanel)?.acceptsTyping = false
+        if commit, DayPlan.clean(text) != nil {
+            switch target {
+            case .new: actions?.add(text)
+            case .newProject: actions?.addProject(text)
+            case .existing(let id): actions?.rename(id: id, to: text)
+            }
+        }
+        if !continues { dropQuestion() }
+        sync()
+        onEditing?(false)
+        if !keepKeyboard { releaseKeyboard() }
+    }
+
+    /// Die Tastatur gehört wieder der App, in der du gerade arbeitest. macOS gibt sie nur zurück, wenn das Fenster
+    /// kurz abgemeldet wird; zu sehen ist davon nichts.
+    private func releaseKeyboard() {
+        if editing == nil, let window, window.isKeyWindow {
+            window.orderOut(nil)
+            window.orderFrontRegardless()
+        }
+    }
+
+    /// Return: übernehmen. Sind die drei des Tages noch nicht voll, geht es gleich mit dem nächsten weiter.
+    func submit() {
+        let wasNew = editing == .new, wasProject = editing == .newProject
+        let empty = DayPlan.clean(field?.stringValue ?? "") == nil
+        finishEditing(commit: true, continues: wasNew && !empty)
+        if wasNew, !empty, plan.canAdd, !plan.nextIsExtra { beginEditing(.new) } else { dropQuestion() }
+        if wasProject, !empty { beginEditing(.newProject) }
+    }
+
+    private func dropQuestion() {
+        guard keepsQuestion else { return }
+        keepsQuestion = false
+        sync()
+        heightChanged()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            submit()
+            return true
+        case #selector(NSResponder.cancelOperation(_:)):
+            finishEditing(commit: false)
+            return true
+        default:
+            return false
+        }
+    }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        finishEditing(commit: true)
+    }
+
+    // MARK: Maus
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        hovered = index(at: p).flatMap { isEdited(items[$0]) ? nil : $0 }
+        closeHot = isOnClose(p)
+        wantLower(p.y >= lowerTop)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovered = nil
+        wantLower(false)
+    }
+
+    // Auf einem Todo beginnt das Umsortieren. Sonst gehen die Ereignisse zusätzlich an die umgebende Ansicht,
+    // damit sich das Widget auch dort verschieben lässt.
+    override func mouseDown(with event: NSEvent) {
+        pressPoint = event.locationInWindow
+        pressed = index(at: convert(pressPoint, from: nil)).map { items[$0] }
+        drag = nil
+        pressedTodo = pressed.flatMap { entry($0)?.id }
+        superview?.mouseDown(with: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if let id = pressedTodo {
+            let from = convert(pressPoint, from: nil), now = convert(event.locationInWindow, from: nil)
+            if drag == nil {
+                guard hypot(now.x - from.x, now.y - from.y) >= 4 else { return }
+                pressed = nil
+                beginDrag(id)
+            }
+            continueDrag(offset: now.y - from.y)
+            return
+        }
+        // Beim Verschieben des Fensters bleibt die Maus im Fenster an derselben Stelle. Danach gilt das Loslassen nicht als Klick.
+        if hypot(event.deltaX, event.deltaY) >= 4 || hypot(event.locationInWindow.x - pressPoint.x, event.locationInWindow.y - pressPoint.y) >= 4 {
+            pressed = nil
+        }
+        superview?.mouseDragged(with: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        superview?.mouseUp(with: event)
+        let target = pressed
+        pressed = nil
+        pressedTodo = nil
+        if drag != nil {
+            endDrag()
+            return
+        }
+        // Rückt zwischen Drücken und Loslassen eine andere Zeile unter die Maus, gilt der Klick nicht.
+        guard let target, (superview as? WidgetView)?.wasDragged != true,
+              let i = index(at: convert(event.locationInWindow, from: nil)), items[i] == target, !isEdited(target) else { return }
+        if case .section(let section, _, let isOpen) = target {
+            finishEditing(commit: true)
+            // Beim Zuklappen steht die Maus noch hier, der untere Teil bleibt also da.
+            lowerShown = true
+            lowerWanted = true
+            if section == .past, !isOpen { actions?.refreshPast() }
+            openSection = isOpen ? nil : section
+            return
+        }
+        // Links der Kreis hakt ab, rechts das (x) löscht, der Rest der Zeile öffnet den Text. Maßgeblich ist, wo gedrückt wurde.
+        let start = convert(pressPoint, from: nil)
+        let onMark = start.x < ItemView.titleX
+        switch target {
+        case .todo(let todo) where isOnClose(start):
+            // Nach dem Löschen rückt das nächste Todo unter die Maus. Ein Doppelklick darf es nicht mitlöschen.
+            guard event.clickCount < 2, isOnClose(convert(event.locationInWindow, from: nil)) else { return }
+            finishEditing(commit: true)
+            actions?.remove(id: todo.id)
+        case .todo(let todo) where onMark:
+            finishEditing(commit: true)
+            Celebration.stop(in: self)
+            actions?.toggle(id: todo.id)
+            if !todo.done, plan.todos.contains(where: { $0.id == todo.id && $0.done }) {
+                let row = rects()[i]
+                // Das Finale nutzt auch den Platz der Zusätze, mehr aber nicht.
+                let all = rects(), main = all.prefix(DayPlan.limit)
+                Celebration.play(for: todo.id, in: plan, view: self, mark: CGPoint(x: row.minX + 18, y: row.midY), row: row,
+                                 marks: main.map { CGPoint(x: $0.minX + 18, y: $0.midY) }, area: all.prefix(min(todoItems.count, DayPlan.limit + 2)).reduce(NSRect.null) { $0.union($1) })
+            }
+        case .project(let project, _) where isOnClose(start):
+            guard event.clickCount < 2, isOnClose(convert(event.locationInWindow, from: nil)) else { return }
+            finishEditing(commit: true)
+            actions?.remove(id: project.id)
+        case .todo(let todo): beginEditing(.existing(todo.id))
+        case .project(let project, _): beginEditing(.existing(project.id))
+        case .add: beginEditing(.new)
+        case .addProject: beginEditing(.newProject)
+        case .peek: setLower(true)
+        case .past(let past) where onMark: actions?.toggle(day: past.day, id: past.todo.id)
+        case .all:
+            finishEditing(commit: true)
+            toggleAll()
+        case .free, .heading, .section, .past, .week, .more, .line: break
+        }
+    }
+
+    /// "Alle zeigen" und "Weniger zeigen".
+    func toggleAll() {
+        showsAll.toggle()
+        offset = 0
+        sync()
+        heightChanged(shrink: true)
+    }
+
+    /// Ist der aufgeklappte Teil zu lang, rollt sein Ausschnitt.
+    override func scrollWheel(with event: NSEvent) {
+        let last = lastOffset
+        guard last > 0, editing == nil, drag == nil else { return super.scrollWheel(with: event) }
+        if event.phase == .began { scrolled = 0 }
+        scrolled -= event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / 24 : event.scrollingDeltaY
+        let steps = Int(scrolled)
+        guard steps != 0 else { return }
+        scrolled -= CGFloat(steps)
+        let next = min(max(offset + steps, 0), last)
+        guard next != offset else { return }
+        offset = next
+        sync()
+    }
+
+    // MARK: Umsortieren
+
+    private func beginDrag(_ id: String) {
+        // Das Fenster darf sich nicht abmelden, solange die Maustaste gedrückt ist. Die Tastatur geht beim Loslassen zurück.
+        finishEditing(commit: true, keepKeyboard: true)
+        let items = items
+        guard let i = items.firstIndex(where: { entry($0)?.id == id }) else { return }
+        let group = items.indices.filter { entry(items[$0])?.group == entry(items[i])?.group }
+        guard let start = group.firstIndex(of: i) else { return }
+        hovered = nil
+        drag = Drag(id: id, group: group, start: start, target: start)
+        views[i].lifted = true
+    }
+
+    /// Die gezogene Zeile folgt der Maus, die übrigen gleiten zur Seite.
+    private func continueDrag(offset: CGFloat) {
+        guard var d = drag, let last = d.group.last else { return }
+        let rects = rects()
+        // Bei einem Bildschirmwechsel mitten im Ziehen kann die Liste kürzer geworden sein.
+        guard last < rects.count, last < views.count else { return cancelDrag() }
+        var floating = rects[d.group[d.start]]
+        floating.origin.y = min(max(floating.minY + offset, rects[d.group[0]].minY), rects[last].minY)
+        views[d.group[d.start]].frame = floating
+        d.target = d.group.indices.min { abs(rects[d.group[$0]].minY - floating.minY) < abs(rects[d.group[$1]].minY - floating.minY) } ?? d.start
+        guard d.target != drag?.target else { return }
+        drag = d
+        for i in d.group.indices where i != d.start {
+            // Zwischen altem und neuem Platz rückt jede Zeile um eins auf.
+            let slot = i > d.start && i <= d.target ? i - 1 : i < d.start && i >= d.target ? i + 1 : i
+            let view = views[d.group[i]], place = rects[d.group[slot]]
+            if view.frame != place { view.glide(to: place) }
+        }
+    }
+
+    private func cancelDrag() {
+        drag = nil
+        sync()
+        releaseKeyboard()
+        onDragEnd?()
+    }
+
+    private func endDrag() {
+        guard let d = drag else { return }
+        guard let last = d.group.last, last < items.count, last < views.count else { return cancelDrag() }
+        drag = nil
+        let view = views[d.group[d.start]], from = view.frame
+        if d.target != d.start, let target = entry(items[d.group[d.target]]) {
+            // Jede Zeile behält ihre Ansicht, damit beim Loslassen nichts umspringt.
+            var moved = d.group.map { views[$0] }
+            moved.insert(moved.remove(at: d.start), at: d.target)
+            for (i, v) in zip(d.group, moved) { views[i] = v }
+            actions?.move(id: d.id, onto: target.id)
+        }
+        sync()
+        let slot = view.frame
+        view.frame = from
+        view.glide(to: slot)
+        releaseKeyboard()
+        onDragEnd?()
+    }
+
+    /// Nur für Bildschirmfotos: zeigt die erste Zeile so, als würde sie gerade nach unten gezogen.
+    func holdDragForTesting() {
+        guard case .todo(let todo)? = items.first else { return }
+        beginDrag(todo.id)
+        continueDrag(offset: rowHeight * 0.8)
+    }
+
+    /// Nur für Bildschirmfotos: Die Maus steht in Zeile `i`, wahlweise auf dem (x).
+    func hoverForTesting(_ i: Int?, onClose: Bool = false) {
+        hovered = i
+        closeHot = onClose
+    }
+
+    /// Nur für Prüfungen: Jede Zeile steht an ihrem Platz und keine ist angehoben.
+    var settledForTesting: Bool { zip(views, rects()).allSatisfy { $0.frame == $1 && !$0.lifted } && views.compactMap(\.item) == items }
+
+    /// Rechtsklick auf den Kreis eines offenen Todos schaltet den Fokus weiter, sonst kommt das Menü.
+    override func rightMouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard p.x < ItemView.titleX, let i = index(at: p), case .todo(let todo) = items[i], !todo.done else {
+            return super.rightMouseDown(with: event)
+        }
+        finishEditing(commit: true)
+        actions?.cycleMark(id: todo.id)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let i = index(at: convert(event.locationInWindow, from: nil)), let entry = entry(items[i]) else {
+            return superview?.menu(for: event)
+        }
+        return rowMenu(for: entry.id)
+    }
+
+    func rowMenu(for id: String) -> NSMenu {
+        let menu = NSMenu()
+        for (title, action) in [(L("Edit", "Bearbeiten"), #selector(editClicked(_:))), (L("Remove", "Entfernen"), #selector(removeClicked(_:)))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = id
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func editClicked(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { beginEditing(.existing(id)) }
+    }
+
+    @objc private func removeClicked(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { actions?.remove(id: id) }
+    }
+}
+
+extension TodoListView: NSViewToolTipOwner {
+    func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+        index(at: point).flatMap { text(of: items[$0]) } ?? ""
+    }
+}
+
+/// Das allgemeine Menü beim Rechtsklick neben die Todos.
+@MainActor
+final class ToolMenu: NSObject {
+    var onHistory: (() -> Void)?
+    var onSettings: (() -> Void)?
+    var onQuit: (() -> Void)?
+
+    func append(to menu: NSMenu) {
+        for (title, action) in [(L("Look back…", "Rückblick …"), #selector(historyClicked)), (L("Settings…", "Einstellungen …"), #selector(settingsClicked)), (L("Quit ThreeDo", "ThreeDo beenden"), #selector(quitClicked))] {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+    }
+
+    @objc private func historyClicked() { onHistory?() }
+    @objc private func settingsClicked() { onSettings?() }
+    @objc private func quitClicked() { onQuit?() }
+}

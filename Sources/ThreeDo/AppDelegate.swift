@@ -1,0 +1,369 @@
+import AppKit
+import ThreeDoCore
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
+    let island = IslandController()
+    let widget = WidgetController()
+    let settings = SettingsController()
+    let past = HistoryController()
+    let triangles = TrianglesController()
+    private(set) var focus = FocusWatch()
+    private var focusTimer: Timer?
+    private var file: PlanFile?
+    private var historyFile: HistoryFile?
+    private var projectsFile: ProjectsFile?
+    private(set) var projects = Projects()
+    /// Seit dem Aufklappen der "Vortage" Nachgetragenes. Es bleibt so lange stehen.
+    private var justDone: Set<String> = []
+    /// Nur in der Testfassung, die nichts speichert.
+    private var historyForTesting = History()
+    private var terminated: DispatchSourceSignal?
+    private(set) var plan = DayPlan(day: DayPlan.dayKey(Date()))
+
+    /// Die Testfassung hat eine eigene Kennung und damit eigene Daten.
+    static let isTestBuild = Bundle.main.bundleIdentifier?.hasSuffix(".test") ?? true
+
+    /// Im eigenen Ordner der Sandbox, je Fassung ein anderer.
+    static var folder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("ThreeDo")
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Nie zweimal laufen.
+        if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id).count > 1 {
+            NSApp.terminate(nil)
+            return
+        }
+        if !Self.isTestBuild, let folder = Self.folder {
+            let file = PlanFile(url: folder.appendingPathComponent("todos.json"))
+            self.file = file
+            historyFile = HistoryFile(url: folder.appendingPathComponent("verlauf.json"))
+            if let saved = file.load() { plan = saved }
+            projectsFile = ProjectsFile(url: folder.appendingPathComponent("projekte.json"))
+            projects = projectsFile?.load() ?? Projects()
+            if projects.fillDates(DayPlan.dayKey(Date())) { try? projectsFile?.save(projects) }
+        }
+        Language.chosen = Prefs.shared.language
+        island.actions = self
+        widget.actions = self
+        let source = { [weak self] () -> (History, DayPlan) in
+            guard let self else { return (History(), DayPlan(day: "")) }
+            return (self.history, self.plan)
+        }
+        past.source = source
+        triangles.source = source
+        triangles.actions = self
+        past.onToggle = { [weak self] in self?.toggle(day: $0, id: $1) }
+        settings.onQuit = { [weak self] in self?.quit() }
+        settings.onChange = { [weak self] in self?.applyPrefs() }
+        settings.onLanguage = { [weak self] in self?.languageChanged() }
+        settings.onQuestions = { [weak self] in self?.nextQuestion() }
+        settings.onFocusChange = { [weak self] in self?.restartFocus() }
+        rollDay()
+        nextQuestion()
+        publishProjects()
+        publishPast()
+        publish()
+        applyPrefs()
+        restartFocus()
+
+        // macOS meldet den neuen Tag um Mitternacht und nach dem Aufwachen. Ein eigener Wecker ist nicht nötig.
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(dayChanged), name: .NSCalendarDayChanged, object: nil)
+        center.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(didWake), name: NSWorkspace.didWakeNotification, object: nil)
+
+        // Auch wenn ein Skript die App beendet, etwa beim Einrichten einer neuen Fassung, geht keine Eingabe verloren.
+        signal(SIGTERM, SIG_IGN)
+        let terminated = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        terminated.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        terminated.resume()
+        self.terminated = terminated
+
+        if Self.isTestBuild { runDiagnostics() }
+    }
+
+    /// Erneuter Start der App im Finder öffnet die Einstellungen.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !settings.isOpen, let anchor = island.settingsAnchor ?? widget.settingsAnchor { settings.open(below: anchor) }
+        return false
+    }
+
+    /// Eine angefangene Eingabe wird beim Beenden übernommen.
+    func applicationWillTerminate(_ notification: Notification) {
+        settings.close()
+        island.enabled = false
+        widget.enabled = false
+        // Ist das Speichern vorhin gescheitert, etwa weil die Festplatte voll war, ist dies der letzte Versuch.
+        try? file?.save(plan)
+        try? projectsFile?.save(projects)
+    }
+
+    private func applyPrefs() {
+        let prefs = Prefs.shared
+        island.followNeighbor = prefs.followNeighbor
+        island.enabled = prefs.showIsland
+        widget.enabled = prefs.showWidget
+        triangles.enabled = prefs.showTriangles
+        // Der Schalter für die Nachbarschaft wirkt nur bei eingeschalteter Insel.
+        island.followNeighbor = prefs.followNeighbor
+        syncFocus()
+    }
+
+    /// Baut alles Sichtbare in der neuen Sprache auf. Die Einstellungen kümmern sich um sich selbst.
+    func languageChanged() {
+        past.close()
+        island.enabled = false
+        widget.enabled = false
+        triangles.enabled = false
+        clearHint()
+        nextQuestion()
+        applyPrefs()
+    }
+
+    // MARK: Plan
+
+    func toggle(id: String) {
+        guard rollDay() else { return }
+        // Hat der Klick selbst den neuen Tag eingeläutet, gibt es das Todo nicht mehr.
+        guard plan.todos.contains(where: { $0.id == id }) else { return }
+        if plan.toggle(id: id) {
+            if plan.todos.contains(where: { $0.id == id && $0.done }) { focus.didTick(at: Date()) }
+            changed()
+        } else { show(hint: L("Three are already open", "Es sind schon drei offen")) }
+    }
+
+    func cycleMark(id: String) {
+        guard rollDay() else { return }
+        if plan.cycleMark(id: id) { changed() }
+    }
+
+    func add(_ title: String) {
+        guard rollDay() else { return }
+        if plan.add(title) { changed() } else { show(hint: L("Three are already open", "Es sind schon drei offen")) }
+    }
+
+    func rename(id: String, to title: String) {
+        if projects.rename(id: id, to: title) { projectsChanged() } else if plan.rename(id: id, to: title) { changed() }
+    }
+
+    func move(id: String, onto target: String) {
+        if projects.move(id: id, onto: target) { projectsChanged() } else if plan.move(id: id, onto: target) { changed() }
+    }
+
+    func remove(id: String) {
+        if projects.contains(id) {
+            projects.remove(id: id)
+            return projectsChanged()
+        }
+        plan.remove(id: id)
+        changed()
+    }
+
+    // MARK: Projekte
+
+    func addProject(_ title: String) {
+        if projects.add(title, on: DayPlan.dayKey(Date())) { projectsChanged() }
+    }
+
+    private func projectsChanged() {
+        publishProjects()
+        do { try projectsFile?.save(projects) } catch { show(hint: L("Could not save", "Speichern fehlgeschlagen")) }
+    }
+
+    private func publishProjects() {
+        island.projects = projects
+        widget.projects = projects
+    }
+
+    func openSettings(below frame: NSRect) { settings.toggle(below: frame) }
+    func openHistory(near frame: NSRect) {
+        rollDay()
+        past.toggle(near: frame)
+    }
+    func openHistory(near frame: NSRect, period: Period) {
+        rollDay()
+        past.open(near: frame, period: period)
+    }
+    func quit() { NSApp.terminate(nil) }
+
+    private func changed() {
+        publish()
+        save()
+    }
+
+    private func publish() {
+        island.plan = plan
+        widget.plan = plan
+        past.refresh()
+        triangles.refresh()
+        focus.planChanged(plan, at: Date())
+        syncFocus()
+    }
+
+    /// Eine andere Frage für die leere Liste, in Insel und Widget dieselbe.
+    func nextQuestion() {
+        let question = Questions.next(after: island.question, in: Prefs.shared.questions)
+        island.question = question
+        widget.question = question
+    }
+
+    // MARK: Fokus
+
+    /// Beginnt die Zeit von vorn, mit den Werten aus den Einstellungen.
+    private func restartFocus() {
+        let prefs = Prefs.shared
+        focus.first = prefs.focusFirst
+        focus.again = prefs.focusAgain
+        if prefs.focusOn { focus.start(at: Date()) } else { focus.stop() }
+        syncFocus()
+    }
+
+    /// Klick auf "Fokus?".
+    func answerFocus() {
+        focus.answer(at: Date())
+        syncFocus()
+    }
+
+    @objc private func checkFocus() {
+        rollDay()
+        focus.check(plan, at: Date())
+        syncFocus()
+    }
+
+    /// Bringt Anzeige und Wecker auf den Stand. Es gibt höchstens einen Wecker, und macOS darf ihn um bis zu eine
+    /// Minute verschieben, um ihn mit anderem zu bündeln. Das schont den Akku.
+    private func syncFocus() {
+        island.asksFocus = focus.isAsking
+        widget.asksFocus = focus.isAsking && !Prefs.shared.showIsland
+        guard focusTimer?.fireDate != focus.due else { return }
+        focusTimer?.invalidate()
+        focusTimer = nil
+        guard let due = focus.due else { return }
+        let timer = Timer(fireAt: due, interval: 0, target: self, selector: #selector(checkFocus), userInfo: nil, repeats: false)
+        timer.tolerance = 60
+        RunLoop.main.add(timer, forMode: .common)
+        focusTimer = timer
+    }
+
+    // MARK: Verlauf
+
+    private var history: History { historyFile.map { $0.load() ?? History() } ?? historyForTesting }
+
+    private func save(_ history: History) throws {
+        if let historyFile { try historyFile.save(history) } else { historyForTesting = history }
+    }
+
+    /// Klick im Rückblick oder in "Vortage": heute wie in der Liste, an vergangenen Tagen als Nachtrag.
+    func toggle(day: String, id: String) {
+        guard rollDay() else { return }
+        guard day != plan.day else { return toggle(id: id) }
+        var history = history
+        guard history.toggleLate(day: day, id: id) else { return }
+        do { try save(history) } catch { return show(hint: L("Could not save", "Speichern fehlgeschlagen")) }
+        justDone.insert(id)
+        publishPast()
+        past.refresh()
+        triangles.refresh()
+    }
+
+    func refreshPast() {
+        rollDay()
+        justDone = []
+        publishPast()
+    }
+
+    /// Im Speicher bleibt nur, was offen ist, nicht der ganze Verlauf.
+    private func publishPast() {
+        let past = history.leftOpen(before: plan.day, keeping: justDone)
+        island.past = past
+        widget.past = past
+    }
+
+    private func save() {
+        do { try file?.save(plan) } catch { show(hint: L("Could not save", "Speichern fehlgeschlagen")) }
+    }
+
+    /// `false`, wenn der alte Tag noch dasteht, weil er sich nicht aufheben ließ. Neues gehört dann nicht hinein.
+    @discardableResult
+    private func rollDay() -> Bool { roll(to: DayPlan.dayKey(Date())) }
+
+    /// Ein neuer Tag: Der bisherige kommt in den Verlauf, erst danach beginnt die Liste leer. Lässt er sich nicht
+    /// aufheben, bleibt er stehen, damit nichts verloren geht. Der nächste Klick versucht es wieder.
+    @discardableResult
+    private func roll(to today: String) -> Bool {
+        guard plan.day != today else { return true }
+        // Wer über Mitternacht einen Text bearbeitet, behält seine Änderung.
+        if let list = TodoListView.typing, case .existing(let id)? = list.editing, plan.todos.contains(where: { $0.id == id }) {
+            list.finishEditing(commit: true)
+        }
+        let before = history
+        var after = before
+        after.record(plan)
+        if after != before {
+            do { try save(after) } catch {
+                show(hint: L("Could not save", "Speichern fehlgeschlagen"))
+                return false
+            }
+        }
+        // Beginnt derselbe Kalendertag noch einmal, etwa auf einer Reise nach Westen, geht es mit ihm weiter.
+        if let same = after.day(today) { plan = same } else { plan.roll(to: today) }
+        restartFocus()
+        nextQuestion()
+        changed()
+        publishPast()
+        return true
+    }
+
+    @objc nonisolated private func dayChanged() {
+        // Die Meldung zum neuen Tag kann auf einem Hintergrund-Thread eintreffen.
+        DispatchQueue.main.async { MainActor.assumeIsolated { _ = self.rollDay() } }
+    }
+
+    @objc private func didWake() {
+        rollDay()
+        focus.didWake(at: Date())
+        syncFocus()
+    }
+
+    @objc private func screensChanged() {
+        island.rebuild()
+        widget.layout()
+        triangles.layout()
+    }
+
+    private func show(hint: String) {
+        island.hint = hint
+        widget.hint = hint
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(clearHint), object: nil)
+        perform(#selector(clearHint), with: nil, afterDelay: 2.5)
+    }
+
+    @objc private func clearHint() {
+        island.hint = nil
+        widget.hint = nil
+    }
+
+    /// Nur für Prüfungen.
+    func replaceForTesting(_ plan: DayPlan) {
+        self.plan = plan
+        changed()
+    }
+    func replaceForTesting(_ projects: Projects) {
+        self.projects = projects
+        projectsChanged()
+    }
+    func replaceForTesting(_ history: History) {
+        historyForTesting = history
+        publishPast()
+        triangles.refresh()
+    }
+    func passTimeForTesting(minutes: Double) {
+        focus.check(plan, at: Date().addingTimeInterval(minutes * 60))
+        syncFocus()
+    }
+    func rollForTesting(to day: String) { roll(to: day) }
+    var savedHistoryForTesting: History { history }
+}

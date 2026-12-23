@@ -1,0 +1,889 @@
+import AppKit
+import ThreeDoCore
+
+/// Prüfhilfen. Laufen nur in der Testfassung, die eigene Daten hat und nichts speichert.
+extension AppDelegate {
+    private static func plan(_ titles: [String], done: [Int] = [], then more: [String] = []) -> DayPlan {
+        var p = DayPlan(day: DayPlan.dayKey(Date()))
+        for t in titles { p.add(t) }
+        for i in done { p.toggle(id: p.todos[i].id) }
+        for t in more { p.add(t) }
+        return p
+    }
+
+    private static var titles: [String] {
+        [L("Finish the proposal", "Angebot fertig schreiben"), L("Pay the invoice from the print shop and file the receipt", "Rechnung an die Druckerei überweisen und Beleg gleich ablegen"),
+         L("Walk for 20 minutes", "20 Minuten spazieren")]
+    }
+    private static var dentist: String { L("Call the dentist", "Zahnarzt anrufen") }
+
+    /// Erfundener Verlauf seit Mitte Februar, bei jedem Lauf gleich.
+    private static func history() -> History {
+        let titles = [L("Finish the proposal", "Angebot fertig schreiben"), L("Pay the invoice", "Rechnung überweisen"), L("Walk for 20 minutes", "20 Minuten spazieren"),
+                      L("Review Monday’s slides", "Folien für Montag prüfen"), L("Call the dentist", "Zahnarzt anrufen"), L("Write the newsletter", "Newsletter schreiben"),
+                      L("Sort the receipts and send them to the accountant before the deadline at the end of the month", "Belege sortieren und abschicken, bevor die Frist am Monatsende abläuft"),
+                      L("Follow up on the quote", "Angebot nachfassen"), L("Tidy up the apartment", "Wohnung aufräumen"), L("Print the handouts", "Handzettel drucken")]
+        let today = DayPlan.dayKey(Date())
+        var seed: UInt32 = 7, days: [DayPlan] = []
+        func random(_ n: UInt32) -> Int {
+            seed = seed &* 1_103_515_245 &+ 12345
+            return Int((seed >> 16) % n)
+        }
+        for back in 1...310 {
+            let day = Days.adding(-back, to: today), weekend = Days.monday(of: day) <= Days.adding(-5, to: day)
+            let count = weekend ? max(0, random(4) - 2) : 2 + random(3)
+            days.append(DayPlan(day: day, todos: (0..<count).map { i in
+                let luck = random(20)
+                return Todo(id: "\(day)-\(i)", title: titles[random(10)], done: luck < 16, extra: i > 2, late: luck > 13 && luck < 16)
+            }))
+        }
+        return History(days: days)
+    }
+
+    func runDiagnostics() {
+        let args = CommandLine.arguments
+        // Feste Sprache für Bilder, unabhängig von den Einstellungen.
+        if let i = args.firstIndex(of: "--sprache"), i + 1 < args.count, let l = Language(rawValue: args[i + 1]) {
+            Language.chosen = l
+            languageChanged()
+        }
+        if args.contains("--demo") {
+            replaceForTesting(Self.plan(Self.titles, done: [0], then: [Self.dentist]))
+        }
+        // Für Bildschirmfotos: Die erste Zeile wird gerade nach unten gezogen.
+        if args.contains("--ziehen") {
+            later(1) {
+                guard let view = self.island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
+                view.expandNow()
+                view.list.holdDragForTesting()
+                print("fenster \(id)")
+                fflush(stdout)
+                self.later(4) { exit(0) }
+            }
+        }
+        if args.contains("--rueckblick") {
+            replaceForTesting(Self.history())
+            past.open(near: .zero, makeKey: false)
+        }
+        if args.contains("--jubel") { later(1) { self.slowCelebration() } }
+        if args.contains("--langsam") { later(1) { self.slowMotion() } }
+        if args.contains("--unten") { later(1) { self.slowLower() } }
+        if args.contains("--selbsttest") { later(1) { self.selfTest() } }
+        if args.contains("--bilder") { later(1) { self.printPictures() } }
+        if args.contains("--speicher") { later(1) { self.memoryCycle(3) } }
+    }
+
+    /// Über einen Timer statt über die Warteschlange: In deren Blöcken käme das Ende einer Bewegung nie an, solange der Test wartet.
+    private func later(_ seconds: Double, _ body: @escaping @MainActor () -> Void) {
+        Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in MainActor.assumeIsolated(body) }
+    }
+
+    /// Erst die Belohnung für ein Todo, dann das Finale, stark verlangsamt, um Einzelbilder aufzunehmen.
+    private func slowCelebration() {
+        guard let view = island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
+        Celebration.slowdown = 4
+        print("fenster \(id)")
+        fflush(stdout)
+        for i in 0..<2 {
+            later(0.5 + Double(i) * 18) {
+                self.replaceForTesting(Self.plan(Self.titles, done: i > 0 ? [0, 1] : []))
+                view.expandNow()
+                self.later(1) {
+                    let list = view.list, row = list.rects()[i > 0 ? 2 : 0]
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        if let e = NSEvent.mouseEvent(with: type, location: list.convert(NSPoint(x: 18, y: row.midY), to: nil), modifierFlags: [], timestamp: 0,
+                                                      windowNumber: id, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { view.window?.sendEvent(e) }
+                    }
+                    print("start \(i)")
+                    fflush(stdout)
+                }
+            }
+        }
+        later(36.5) { exit(0) }
+    }
+
+    /// Der untere Teil der Insel erscheint und geht wieder, stark verlangsamt, um Einzelbilder aufzunehmen.
+    private func slowLower() {
+        guard let view = island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
+        replaceForTesting(Self.plan(Self.titles, done: [0], then: [Self.dentist]))
+        view.staysOpen = true
+        view.expandNow()
+        print("fenster \(id)")
+        fflush(stdout)
+        for i in 0..<2 {
+            later(3 + Double(i) * 5) {
+                (view.slowdown, view.list.slowdown) = (10, 10)
+                view.list.setLower(i == 0)
+                print("start \(i)")
+                fflush(stdout)
+            }
+        }
+        later(13) { exit(0) }
+    }
+
+    /// Stark verlangsamtes Auf- und Zuklappen, um Einzelbilder der Bewegung aufzunehmen.
+    private func slowMotion() {
+        guard let view = island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
+        view.slowdown = 14
+        print("fenster \(id)")
+        fflush(stdout)
+        later(1) { view.expandNow() }
+        later(7.5) { view.collapseNow() }
+        later(13) { exit(0) }
+    }
+
+    /// Öffnet und schließt Liste, Eingabe und Einstellungen mehrmals. Danach läuft die App weiter und kann gemessen werden.
+    private func memoryCycle(_ rounds: Int) {
+        guard rounds > 0, let view = island.viewForTesting else { print("bereit"); fflush(stdout); return }
+        view.expandNow()
+        view.list.beginEditing(.new)
+        settings.open(below: view.window?.frame ?? .zero, makeKey: false)
+        replaceForTesting(Self.history())
+        past.open(near: .zero, makeKey: false)
+        past.viewForTesting?.select(mode: .triangles)
+        past.viewForTesting?.select(period: .year)
+        later(1) {
+            self.past.close()
+            self.replaceForTesting(History())
+            view.list.finishEditing(commit: false)
+            self.settings.toggle(below: .zero)
+            view.collapseNow()
+            self.later(1) { self.memoryCycle(rounds - 1) }
+        }
+    }
+
+    /// Spielt die Bedienung mit künstlichen Mausereignissen durch, in Insel und Widget.
+    private func selfTest() {
+        var failed = false
+        func check(_ ok: Bool, _ text: String) {
+            print((ok ? "ok     " : "FEHLER ") + text)
+            if !ok { failed = true }
+        }
+        func click(_ view: NSView, _ p: NSPoint) {
+            guard let window = view.window else { return }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(e) }
+            }
+        }
+        func clickRow(_ list: TodoListView, _ i: Int) {
+            let r = list.rects()[i]
+            click(list, list.convert(NSPoint(x: r.midX, y: r.midY), to: nil))
+        }
+        /// Klick auf das (x) am rechten Rand, `count` 2 ist der zweite Klick eines Doppelklicks.
+        func clickClose(_ list: TodoListView, _ i: Int, count: Int = 1) {
+            guard let window = list.window else { return }
+            let r = list.rects()[i], p = list.convert(NSPoint(x: r.maxX - 17, y: r.midY), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: count, pressure: 1) { window.sendEvent(e) }
+            }
+        }
+        func clickMark(_ list: TodoListView, _ i: Int) {
+            let r = list.rects()[i]
+            click(list, list.convert(NSPoint(x: r.minX + 18, y: r.midY), to: nil))
+        }
+        /// Zieht Zeile `a` auf Zeile `b`, in kleinen Schritten wie mit der Maus.
+        func dragRow(_ list: TodoListView, _ a: Int, _ b: Int) {
+            guard let window = list.window else { return }
+            let rects = list.rects()
+            func send(_ type: NSEvent.EventType, _ y: CGFloat) {
+                if let e = NSEvent.mouseEvent(with: type, location: list.convert(NSPoint(x: rects[a].midX, y: y), to: nil), modifierFlags: [],
+                                              timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(e) }
+            }
+            send(.leftMouseDown, rects[a].midY)
+            for step in 1...10 { send(.leftMouseDragged, rects[a].midY + (rects[b].midY - rects[a].midY) * CGFloat(step) / 10) }
+            send(.leftMouseUp, rects[b].midY)
+        }
+        func type(_ list: TodoListView, _ text: String) {
+            (list.field?.currentEditor() as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        guard let view = island.viewForTesting, let tile = widget.viewForTesting else { print("FEHLER Insel oder Widget fehlt"); exit(1) }
+        // Die übrigen Prüfungen brauchen den unteren Teil sofort, das Erscheinen hat eine eigene.
+        IslandView.showsLowerForTesting = true
+        view.list.hidesLower = false
+        view.expandNow()
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            check(list.shownForTesting == [.add, .free, .free, .section(.projects, count: 0, open: false), .section(.past, count: 0, open: false)], "\(name): Der leere Tag zeigt gleich beim ersten Start drei Plätze")
+        }
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(DayPlan(day: DayPlan.dayKey(Date())))
+            if name == "Insel" { view.expandNow() }
+            clickRow(list, 0)
+            check(list.editing == .new && list.field?.currentEditor() != nil, "\(name): Klick auf „Neues Todo“ öffnet die Eingabe mit Cursor")
+            for t in ["eins", "zwei", "drei"] { type(list, t); list.submit() }
+            check(plan.todos.map(\.title) == ["eins", "zwei", "drei"] && list.editing == nil, "\(name): drei Todos nacheinander mit Return eingegeben, danach ist Schluss")
+            check(!list.items.contains(.add), "\(name): bei drei offenen gibt es keine Zeile zum Hinzufügen")
+            clickMark(list, 1)
+            check(plan.todos[1].done && list.todoItems.last == .add, "\(name): Klick auf den Kreis hakt ab, danach ist Platz für genau ein neues")
+            clickRow(list, list.todoItems.count - 1)
+            type(list, "vier")
+            list.submit()
+            check(plan.extras.map(\.title) == ["vier"] && list.editing == nil && !plan.canAdd, "\(name): das neue steht als Zusatz unter den dreien")
+            clickMark(list, 1)
+            let four = !plan.todos[1].done && plan.openCount == 4
+            clickMark(list, 4)
+            clickMark(list, 4)
+            check(four && plan.extras[0].done && plan.openCount == 3 && tile.hint != nil,
+                  "\(name): Bei den dreien lässt sich der Haken immer zurücknehmen, beim Zusatz nicht, solange drei offen sind")
+            clickMark(list, 1)
+            let cheers = list.subviews.contains { $0 is Celebration }
+            clickMark(list, 4)
+            check(cheers && plan.todos[1].done && !plan.extras[0].done && !list.subviews.contains { $0 is Celebration },
+                  "\(name): Abhaken spielt die Belohnung ab, Zurücknehmen nicht")
+            list.beginEditing(.existing(plan.todos[0].id))
+            list.field?.currentEditor()?.selectAll(nil)
+            type(list, "eins neu")
+            list.finishEditing(commit: true)
+            check(plan.todos[0].title == "eins neu", "\(name): Bearbeiten ändert den Text")
+            let before = plan
+            clickRow(list, 0)
+            let opened = list.editing == .existing(plan.todos[0].id) && plan == before
+            type(list, "!")
+            clickRow(list, 2)
+            check(opened && plan.todos[0].title == "eins neu!" && list.editing == .existing(plan.todos[2].id) && plan.todos[2].done == before.todos[2].done,
+                  "\(name): Klick auf den Text bearbeitet ihn mit Cursor am Ende, Klick auf den nächsten übernimmt ihn")
+            list.finishEditing(commit: false)
+            rename(id: plan.todos[0].id, to: "eins neu")
+            list.beginEditing(.existing(plan.todos[0].id))
+            type(list, "xxx")
+            list.finishEditing(commit: false)
+            check(plan.todos[0].title == "eins neu", "\(name): Esc verwirft die Änderung")
+            // Reihenfolge jetzt: eins neu, zwei (erledigt), drei, Zusatz: vier. In der Liste steht dazwischen die Überschrift.
+            let unsorted = plan, origin = list.window?.frame.origin
+            dragRow(list, 0, 2)
+            check(plan.base.map(\.title) == ["zwei", "drei", "eins neu"] && plan.openCount == unsorted.openCount && list.editing == nil && list.settledForTesting,
+                  "\(name): Ziehen von Platz 1 auf Platz 3 sortiert um, ohne abzuhaken oder zu bearbeiten")
+            dragRow(list, 2, 0)
+            check(plan == unsorted && list.settledForTesting, "\(name): Zurückziehen stellt die alte Reihenfolge her")
+            dragRow(list, 4, 0)
+            check(plan == unsorted && list.settledForTesting && list.window?.frame.origin == origin,
+                  "\(name): Ein Zusatz bleibt unter den dreien, und das Fenster bewegt sich beim Sortieren nicht")
+            clickClose(list, 1, count: 2)
+            let afterDouble = plan == unsorted
+            clickClose(list, 1)
+            check(afterDouble && plan.todos.map(\.id) == unsorted.todos.filter { $0.id != unsorted.todos[1].id }.map(\.id) && list.editing == nil,
+                  "\(name): Klick auf das (x) löscht genau dieses Todo, der zweite Klick eines Doppelklicks nichts")
+            replaceForTesting(unsorted)
+            let titles = list.rowMenu(for: plan.todos[0].id).items.map(\.title)
+            check(titles == [L("Edit", "Bearbeiten"), L("Remove", "Entfernen")], "\(name): Rechtsklick bietet Bearbeiten und Entfernen an")
+        }
+        func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        /// Wartet auf das Ende einer Bewegung statt auf eine feste Zeit: Bei ausgelastetem Rechner dauert sie länger.
+        func reached(_ condition: () -> Bool) -> Bool {
+            let end = Date().addingTimeInterval(3)
+            while !condition(), Date() < end { wait(0.02) }
+            return condition()
+        }
+        func scroll(_ list: TodoListView, _ lines: Int32) {
+            guard let e = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0) else { return }
+            // Eine gerade gedrückte Umschalttaste rollte sonst zur Seite.
+            e.flags = []
+            NSEvent(cgEvent: e).map(list.scrollWheel)
+        }
+        // Projekte & Next, in Insel und Widget. Ist der Rechner ausgelastet, klappte die Insel sonst mitten in der Prüfung zu.
+        view.staysOpen = true
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            let todos = Self.plan(["a", "b", "c"], done: [0])
+            replaceForTesting(todos)
+            replaceForTesting(Projects())
+            if name == "Insel" {
+                view.collapseNow()
+                check(reached { !view.windowExpanded }, "Insel: klappt vor den Projekten zu")
+                view.expandNow()
+            }
+            let closedHeight = list.window?.frame.height ?? 0, first = list.todoItems.count
+            clickRow(list, first)
+            clickRow(list, first + 1)
+            for t in ["Kurs", "Website", "Buch"] { type(list, t); list.submit() }
+            let goesOn = list.editing == .newProject
+            list.finishEditing(commit: false)
+            check(goesOn && projects.items.map(\.title) == ["Kurs", "Website", "Buch"] && plan == todos,
+                  "\(name): Projekte lassen sich nacheinander eintragen, die Todos bleiben unberührt")
+            dragRow(list, first + 3, first + 1)
+            let sorted = projects.items.map(\.title) == ["Buch", "Kurs", "Website"] && list.settledForTesting
+            dragRow(list, first + 1, 0)
+            check(sorted && projects.items.map(\.title) == ["Buch", "Kurs", "Website"] && plan == todos, "\(name): Projekte lassen sich umsortieren, aber nicht zu Todos ziehen")
+            clickMark(list, first + 1)
+            type(list, "!")
+            list.finishEditing(commit: true)
+            clickClose(list, first + 2)
+            check(projects.items.map(\.title) == ["Buch!", "Website"], "\(name): Projekte bearbeiten und löschen, ein Klick auf den Punkt hakt nichts ab")
+            clickRow(list, first)
+            check(!list.projectsOpen && reached { list.window?.frame.height == closedHeight }, "\(name): Zugeklappt ist die Liste wieder so hoch wie vorher")
+        }
+        // Lange Projektliste: über den Strich ziehen, alle zeigen.
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            replaceForTesting(Projects((1...14).map { "p\($0)" }))
+            if name == "Insel" { view.expandNow() }
+            let first = list.todoItems.count
+            clickRow(list, first)
+            dragRow(list, first + 8, first + 2)
+            let up = projects.items.prefix(4).map(\.title) == ["p1", "p7", "p2", "p3"] && list.items[first + 6] == .line && list.settledForTesting
+            dragRow(list, first + 2, first + 8)
+            check(up && projects.items.map(\.title) == (1...14).map { "p\($0)" } && list.settledForTesting, "\(name): Projekte lassen sich über den Strich hinweg ziehen, er bleibt nach den ersten fünf")
+            func shown() -> Int { list.shownForTesting.count { if case .project = $0 { true } else { false } } }
+            let ten = shown()
+            // Der Knopf steht über der Überschrift der Vortage.
+            clickRow(list, list.items.count - 2)
+            let all = shown()
+            clickRow(list, list.items.count - 2)
+            check(ten == 10 && all == 14 && shown() == 10, "\(name): Knopf zeigt alle Projekte und wieder nur zehn (\(ten), \(all))")
+            clickRow(list, list.items.count - 2)
+            replaceForTesting(Projects((1...80).map { "p\($0)" }))
+            wait(0.05)
+            let bottom = (list.window?.frame.minY ?? 0) - (list.window?.screen?.visibleFrame.minY ?? 0)
+            check(shown() > 14 && shown() < 80 && bottom >= 0, "\(name): Auch 80 Projekte bleiben auf dem Bildschirm (\(shown()) zu sehen, unten \(Int(bottom)) frei)")
+            if name == "Widget", let window = list.window {
+                // Das Widget wandert bei gezeigten Projekten nach oben: Jetzt passen mehr hin, Anzeige und Klick gehören weiter zusammen.
+                let origin = window.frame.origin, saved = Prefs.shared.widgetTopLeft
+                window.setFrameOrigin(NSPoint(x: origin.x, y: origin.y - 400))
+                tile.onMoved?()
+                let lower = shown()
+                window.setFrameOrigin(NSPoint(x: origin.x, y: window.frame.minY + 300))
+                tile.onMoved?()
+                check(list.shownForTesting == list.items && shown() > lower, "Widget: Nach dem Verschieben trifft ein Klick das Projekt, das zu sehen ist (\(lower), \(shown()))")
+                Prefs.shared.widgetTopLeft = saved
+                tile.onLayout?()
+            }
+            list.openSection = nil
+        }
+        replaceForTesting(Projects())
+        // Vortage: offen Gebliebenes ansehen, rollen, nachtragen.
+        do {
+            let today = DayPlan.dayKey(Date())
+            for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+                replaceForTesting(Self.plan(["a"]))
+                replaceForTesting(History(days: (1...20).map { DayPlan(day: Days.adding(-$0, to: today), todos: [Todo(id: "v\($0)", title: "Tag \($0)"), Todo(id: "f\($0)", title: "fertig", done: true)]) }))
+                if name == "Insel" {
+                    view.collapseNow()
+                    _ = reached { !view.windowExpanded }
+                    view.expandNow()
+                }
+                let closedHeight = list.window?.frame.height ?? 0
+                clickRow(list, list.todoItems.count)
+                clickRow(list, list.items.count - 1)
+                let first = list.todoItems.count + 3
+                func shown() -> [String] { list.shownForTesting.compactMap { if case .past(let p) = $0 { p.todo.id } else { nil } } }
+                check(!list.projectsOpen && list.openSection == .past && shown().first == "v1" && !shown().contains { $0.hasPrefix("f") }
+                          && list.shownForTesting.contains { if case .week = $0 { true } else { false } },
+                      "\(name): Vortage zeigen nur Offenes mit Trennlinie je Woche und klappen die Projekte zu")
+                func late() -> Bool? { savedHistoryForTesting.day(Days.adding(-1, to: today))?.todos.first?.late }
+                clickRow(list, first)
+                let untouched = late() == false && list.editing == nil
+                clickMark(list, first)
+                let ticked = late() == true && shown().first == "v1"
+                clickMark(list, first)
+                let undone = late() == false
+                clickMark(list, first)
+                check(untouched && ticked && undone && late() == true && plan.todos.count == 1, "\(name): Vortage lassen sich am Kreis nachtragen und das zurücknehmen")
+                scroll(list, -100)
+                check(shown().last == "v20", "\(name): Vortage lassen sich bis zum ältesten durchrollen")
+                clickRow(list, list.todoItems.count + 1)
+                check(list.openSection == nil && reached { list.window?.frame.height == closedHeight }, "\(name): Vortage klappen wieder zu")
+                clickRow(list, list.todoItems.count + 1)
+                check(shown().first == "v2", "\(name): Nachgetragenes ist beim nächsten Aufklappen weg")
+                list.openSection = nil
+            }
+            replaceForTesting(History())
+        }
+        view.staysOpen = false
+        view.expandNow()
+        clickRow(view.list, view.list.todoItems.count)
+        let wasOpen = view.list.projectsOpen
+        view.collapseNow()
+        check(wasOpen && reached { !view.windowExpanded } && !view.list.projectsOpen, "Insel: Beim nächsten Öffnen sind die Projekte wieder zugeklappt")
+        replaceForTesting(Projects())
+        // Schließen: Weggehen mit der Maus und Klick daneben.
+        replaceForTesting(DayPlan(day: DayPlan.dayKey(Date())))
+        view.expandNow()
+        view.list.beginEditing(.new)
+        type(view.list, "eins")
+        view.list.submit()
+        let nextField = view.list.editing == .new
+        view.mouseExited(with: NSEvent())
+        wait(1.3)
+        check(nextField && !view.expanded && view.list.editing == nil && view.window?.isKeyWindow == false,
+              "Insel: Nach einem neuen Todo schließt Weggehen mit der Maus die Liste und gibt die Tastatur frei")
+        view.expandNow()
+        view.list.beginEditing(.new)
+        type(view.list, "zwei")
+        view.mouseExited(with: NSEvent())
+        wait(0.9)
+        check(view.expanded && view.list.hasUnfinishedText, "Insel: Angefangener Text hält die Liste offen, wenn die Maus weggeht")
+        view.list.clickedOutside()
+        check(!view.expanded && plan.todos.map(\.title) == ["eins", "zwei"], "Insel: Klick daneben übernimmt den Text und schließt sofort")
+        // Bewegung: Zwischenstände statt Sprung, umkehrbar, am Ende stimmt die Größe.
+        /// Wartet, bis die Liste zu ist und das Fenster wieder klein. Dauert das länger als zwei Sekunden, ist es ein Fehler.
+        func closed() -> Bool {
+            reached {
+                !view.windowExpanded && view.visibleHeightForTesting == view.geometry.barHeight
+                    && view.window?.frame.size == NSSize(width: view.restWidth, height: view.geometry.barHeight)
+            }
+        }
+        check(closed(), "Insel: Nach dem Zuklappen ist auch das Fenster wieder klein")
+        let small = view.visibleHeightForTesting
+        view.expandNow()
+        wait(0.06)
+        let opening = view.visibleHeightForTesting
+        view.collapseNow()
+        wait(0.02)
+        let turned = view.visibleHeightForTesting
+        view.expandNow()
+        wait(0.6)
+        let full = view.visibleHeightForTesting
+        view.collapseNow()
+        wait(0.05)
+        let closing = view.visibleHeightForTesting
+        let settled = closed()
+        check(settled && small < opening && opening < full && small < turned && turned < full && small < closing && closing < full,
+              "Insel: Auf- und Zuklappen läuft fließend und lässt sich mittendrin umkehren (\([small, opening, turned, full, closing].map { Int($0) }))")
+        view.expandNow()
+        let file = Self.folder.map { PlanFile(url: $0.appendingPathComponent("todos.json")) }
+        try? file?.save(plan)
+        check(file?.load() == plan, "Speichern und Lesen klappt innerhalb der Sandbox")
+        view.collapseNow()
+        check(closed(), "Insel klappt wieder zu")
+        let kept = plan, left = view.window?.frame.minX
+        func rests(_ width: CGFloat) -> Bool { reached { view.window?.frame.width == width && view.window?.frame.minX == left } }
+        replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
+        let three = rests(62)
+        replaceForTesting(Self.plan(["a", "b", "c"], done: [0], then: ["d"]))
+        let four = rests(72)
+        replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
+        check(three && four && rests(62), "Insel: Ein offener Zusatz macht sie breiter, danach wird sie wieder schmal")
+        replaceForTesting(kept)
+        view.expandNow()
+        click(view, view.gearPointForTesting)
+        check(settings.isOpen && view.list.openSection == nil, "Zahnrad öffnet die Einstellungen und klappt \"Vortage\" nicht auf")
+
+        // Der untere Teil erscheint erst, wenn die Maus dorthin kommt, und geht wieder, wenn sie zu den Todos zurückkehrt.
+        do {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            view.staysOpen = true
+            view.expandNow()
+            let list = view.list
+            list.hidesLower = true
+            list.setLower(true)
+            list.setLower(false)
+            func move(_ y: CGFloat) {
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: list.convert(NSPoint(x: 60, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                                              windowNumber: list.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { list.mouseMoved(with: e) }
+            }
+            func height() -> CGFloat { list.window?.frame.height ?? 0 }
+            let low = view.geometry.barHeight + 2 + list.preferredHeight + 6
+            let quiet = list.items == list.todoItems + [.peek] && reached { height() == low }
+            move(list.rects()[3].midY)
+            let shown = reached { list.showsLower && height() == low + 52 } && list.shownForTesting.count == 5
+            clickRow(list, 4)
+            let past = list.openSection == .past
+            move(10)
+            wait(0.7)
+            let keeps = list.openSection == .past && list.showsLower
+            move(list.rects()[4].midY)
+            clickRow(list, 4)
+            let still = list.openSection == nil && list.showsLower
+            move(10)
+            let gone = reached { !list.showsLower && height() == low } && list.shownForTesting.count == 4
+            check(quiet && shown && plan.todos.count == 3, "Insel: Unter den Todos steht nur ein Pfeil, mit der Maus darauf erscheint der untere Teil")
+            check(past && keeps && still && gone, "Insel: Aufgeklapptes bleibt stehen, sonst geht der untere Teil wieder, sobald die Maus oben ist")
+            list.hidesLower = false
+            view.staysOpen = false
+        }
+
+        // Zugeklappt stehen die Knöpfe rechts neben "Vortage", aufgeklappt darunter.
+        replaceForTesting(Self.plan(["a", "b", "c"]))
+        view.expandNow()
+        func gearInList() -> CGFloat { view.list.convert(view.gearPointForTesting, from: nil).y }
+        func lastRow() -> NSRect { view.list.rects().last ?? .zero }
+        let beside = gearInList() == lastRow().midY && lastRow().maxX < view.list.convert(view.pastPointForTesting, from: nil).x - 14
+        var below = true
+        for section in [ListItem.Section.projects, .past] {
+            view.list.openSection = section
+            below = below && gearInList() - 14 >= lastRow().maxY && lastRow().width == view.list.bounds.width
+        }
+        view.list.openSection = nil
+        let low = view.geometry.barHeight + 2 + view.list.preferredHeight + 12
+        check(beside && below && gearInList() == lastRow().midY && reached { view.window?.frame.height == low },
+              "Insel: Die Knöpfe stehen neben \"Vortage\", aufgeklappt unter der Liste")
+        // Das Finale kommt nur beim letzten der drei, die Belohnung bei jedem.
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
+            if name == "Insel" { view.expandNow() }
+            func layers() -> Int { list.subviews.first { $0 is Celebration }?.layer?.sublayers?.count ?? 0 }
+            clickMark(list, 1)
+            let second = layers()
+            clickMark(list, 2)
+            check(second > 0 && layers() > second && reached { layers() > second } && plan.isMainDone, "\(name): Beim dritten Todo folgt das Finale (\(second), \(layers()) Ebenen)")
+            check({ let end = Date().addingTimeInterval(5); while layers() > 0, Date() < end { wait(0.05) }; return layers() == 0 }(), "\(name): Danach ist die Animation wieder abgebaut")
+        }
+        check(settings.focusDemo?.isRunningForTesting == true, "Einstellungen: Die Erklärung zum Rechtsklick läuft")
+
+        // Rechtsklick auf den Kreis: lila, angeheftet, aus. In Insel, breitem und kleinem Widget.
+        func rightClick(_ view: NSView, _ p: NSPoint) {
+            guard let window = view.window, let e = NSEvent.mouseEvent(with: .rightMouseDown, location: p, modifierFlags: [], timestamp: 0,
+                                                                     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            window.sendEvent(e)
+        }
+        for name in ["Insel", "Widget", "kleines Widget"] {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            if name == "Insel" { view.expandNow() }
+            tile.wide = name != "kleines Widget"
+            let list = name == "Insel" ? view.list : tile.list
+            let levels = (0..<3).map { _ in
+                if tile.wide {
+                    let r = list.rects()[1]
+                    rightClick(list, list.convert(NSPoint(x: r.minX + 18, y: r.midY), to: nil))
+                } else { rightClick(tile, tile.convert(NSPoint(x: 60, y: 58), to: nil)) }
+                return plan.todos[1].mark
+            }
+            check(levels == [1, 2, 0] && plan.openCount == 3, "\(name): Rechtsklick auf den Kreis schaltet den Fokus weiter \(levels)")
+        }
+        tile.wide = true
+        view.collapseNow()
+        _ = closed()
+        let bare = view.window?.frame ?? .zero
+        for _ in 0..<2 { cycleMark(id: plan.todos[1].id) }
+        rename(id: plan.todos[1].id, to: "Ein Task mit längerem Namen für den Streifen")
+        if let window = view.window, let screen = window.screen {
+            func owner(_ x: CGFloat, _ y: CGFloat) -> Bool {
+                NSWindow.windowNumber(at: NSPoint(x: window.frame.minX + x, y: screen.frame.maxY - y), belowWindowWithWindowNumber: 0) == window.windowNumber
+            }
+            let h = view.geometry.barHeight
+            check(view.tabWidthForTesting == bare.width && window.frame.minX == bare.minX && window.frame.width > bare.width + 100 && window.frame.height == h + 20,
+                  "Angeheftet: Der Task steht unter den Dreiecken, in der Menüleiste bleibt die Insel gleich breit")
+            check(reached { owner(20, 10) && owner(bare.width + 60, h + 8) } && !owner(bare.width + 60, 10),
+                  "Angeheftet: Klicks neben den Dreiecken gehen weiter an die Menüleiste")
+        }
+        toggle(id: plan.todos[1].id)
+        check(closed(), "Angeheftet: Abhaken räumt den Streifen weg")
+        // Der Fokus-Check fragt auch bei angeheftetem Task, der Task bleibt darunter stehen.
+        for _ in 0..<2 { cycleMark(id: plan.todos[2].id) }
+        func pinFits() -> Bool {
+            view.drawnTabForTesting == view.tabWidthForTesting
+                && reached { view.window?.frame.size == NSSize(width: view.restWidth, height: view.geometry.barHeight + 20) }
+        }
+        let calm = !view.asksFocus && pinFits()
+        // Gerade wurde etwas abgehakt: Erst die zweite Prüfung fragt.
+        for m in [91.0, 200] { passTimeForTesting(minutes: m) }
+        check(calm && view.asksFocus && pinFits(), "Angeheftet: Der Fokus-Check fragt trotzdem, der Task bleibt darunter stehen")
+        answerFocus()
+        cycleMark(id: plan.todos[2].id)
+        _ = closed()
+        // Anheften, sofort lösen und wieder anheften, noch während sich die Insel bewegt.
+        let quick = plan.todos[2].id
+        for _ in 0..<2 { cycleMark(id: quick) }
+        wait(0.05)
+        cycleMark(id: quick)
+        wait(0.05)
+        for _ in 0..<2 { cycleMark(id: quick) }
+        let tall = view.geometry.barHeight + 20
+        wait(0.6)
+        let shownAgain = reached { view.visibleHeightForTesting == tall && view.window?.frame.height == tall }
+        cycleMark(id: quick)
+        check(shownAgain && closed(), "Angeheftet: Schnelles Umschalten endet immer im richtigen Zustand")
+
+        // Fokus: Zeiten eingeben, Frage erscheint, Klick beantwortet sie und öffnet die Liste.
+        func enter(_ i: Int, _ text: String) {
+            settings.minutesForTesting[i].stringValue = text
+            settings.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification))
+        }
+        // Fragen: hinzufügen, entfernen, jedes Mal eine andere, weg nach der ersten Eingabe.
+        // Sprache: wechselt sofort überall, auch die mitgelieferten Fragen, und wieder zurück.
+        func language(_ i: Int) {
+            if let c = settings.languageForTesting { click(c, c.convert(NSPoint(x: c.rect(i).midX, y: c.bounds.midY), to: nil)) }
+            wait(0.1)
+        }
+        Prefs.shared.questions = Questions.standard()
+        let standard = Prefs.shared.questions
+        language(1)
+        let german = Language.current == .german && Prefs.shared.questions == Questions.standard(.german) && settings.isOpen
+            && ListItem.Section.past.title == "Vortage" && island.viewForTesting?.list.question.map(Questions.standard(.german).contains) == true
+        language(0)
+        check(german && Language.current == .english && Prefs.shared.questions == standard && settings.isOpen,
+              "Sprache: wechselt sofort, die mitgelieferten Fragen gehen mit, die Einstellungen bleiben offen")
+        guard let view = island.viewForTesting, let tile = widget.viewForTesting else { print("FEHLER Insel oder Widget fehlt nach dem Sprachwechsel"); exit(1) }
+        view.list.hidesLower = false
+        let questionsBefore = Prefs.shared.questions
+        if let field = settings.newQuestionForTesting, let rows = settings.questionListForTesting {
+            field.stringValue = " Was zählt heute? "
+            settings.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: field))
+            let added = Prefs.shared.questions == questionsBefore + ["Was zählt heute?"] && rows.questions == Prefs.shared.questions && field.stringValue.isEmpty
+            rows.scrollToEnd()
+            let last = rows.rect(rows.questions.count - 1)
+            click(rows, rows.convert(NSPoint(x: last.midX, y: last.midY), to: nil))
+            let keptByText = Prefs.shared.questions.count == questionsBefore.count + 1
+            click(rows, rows.convert(NSPoint(x: last.maxX - 18, y: last.midY), to: nil))
+            // Tastenkürzel ohne Menüleiste: Cmd+A markiert alles.
+            field.stringValue = "abc"
+            field.window?.makeKey()
+            field.window?.makeFirstResponder(field)
+            field.currentEditor()?.selectedRange = NSRange(location: 3, length: 0)
+            if let window = field.window, let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                                                       context: nil, characters: "a", charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0) { NSApp.sendEvent(press) }
+            check(field.currentEditor()?.selectedRange == NSRange(location: 0, length: 3), "Einstellungen: Die üblichen Tastenkürzel wirken in den Eingabefeldern")
+            field.abortEditing()
+            field.stringValue = ""
+            field.window?.makeFirstResponder(nil)
+            check(added && keptByText && Prefs.shared.questions == questionsBefore, "Fragen: lassen sich in den Einstellungen hinzufügen und mit (x) entfernen")
+        } else { check(false, "Fragen: Einstellungen fehlen") }
+        replaceForTesting(DayPlan(day: DayPlan.dayKey(Date())))
+        view.collapseNow()
+        _ = closed()
+        view.expandNow()
+        let one = view.list.question
+        view.collapseNow()
+        _ = closed()
+        view.expandNow()
+        check(one != nil && view.list.question != one && view.list.showsQuestion && tile.list.question == view.list.question,
+              "Fragen: Die leere Liste zeigt jedes Mal eine andere, Insel und Widget dieselbe")
+        view.list.beginEditing(.new)
+        type(view.list, "eins")
+        view.list.submit()
+        let whileTyping = view.list.showsQuestion && view.list.editing == .new
+        view.list.finishEditing(commit: false)
+        check(whileTyping && !view.list.showsQuestion && view.list.settledForTesting && view.list.rects()[0].minY == 0,
+              "Fragen: bleibt beim Eintippen stehen und verschwindet danach")
+        enter(0, "200")
+        let swapped = Prefs.shared.focusFirst == 90...200 && focus.first == 90...200
+        enter(0, "abc")
+        let kept2 = Prefs.shared.focusFirst == 90...200
+        enter(1, "45")
+        enter(0, "45")
+        enter(1, "90")
+        check(swapped && kept2 && Prefs.shared.focusFirst == 45...90, "Fokus: Zeiten lassen sich einstellen, Vertauschtes und Unlesbares schadet nicht")
+        replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
+        view.collapseNow()
+        _ = closed()
+        passTimeForTesting(minutes: 91)
+        let shown = view.asksFocus && reached { view.window?.frame.size == NSSize(width: view.restWidth, height: view.geometry.barHeight) }
+        view.mouseEntered(with: NSEvent())
+        wait(0.3)
+        let waits = !view.expanded
+        click(view, NSPoint(x: 20, y: 10))
+        check(shown && waits && view.expanded && !view.asksFocus && !focus.isAsking, "Fokus: Die Frage bleibt stehen, bis ein Klick sie wegnimmt und die Liste öffnet")
+        view.mouseExited(with: NSEvent())
+        view.collapseNow()
+        passTimeForTesting(minutes: 91)
+        let asking = focus.isAsking
+        toggle(id: plan.todos[1].id)
+        check(asking && !focus.isAsking && !view.asksFocus, "Fokus: Abhaken nimmt die Frage weg")
+        check(closed(), "Fokus: Danach ist die Insel wieder so klein wie vorher")
+
+        // Tageswechsel: Der Tag kommt in den Verlauf und lässt sich fortsetzen, wenn er noch einmal beginnt.
+        let today = DayPlan.dayKey(Date()), yesterday = Days.adding(-1, to: today)
+        let finished = Self.plan(["a", "b"], done: [0])
+        replaceForTesting(finished)
+        rollForTesting(to: Days.adding(1, to: today))
+        let rolled = plan.todos.isEmpty && savedHistoryForTesting.day(today) == finished
+        rollForTesting(to: today)
+        check(rolled && plan == finished, "Tageswechsel hebt den Tag im Verlauf auf und beginnt leer, eine Rückkehr setzt ihn fort")
+        view.expandNow()
+        view.list.beginEditing(.existing(plan.todos[1].id))
+        view.list.field?.stringValue = "b geändert"
+        rollForTesting(to: Days.adding(1, to: today))
+        check(savedHistoryForTesting.day(today)?.todos[1].title == "b geändert" && view.list.editing == nil, "Tageswechsel: Ein gerade bearbeiteter Text wird übernommen")
+        rollForTesting(to: today)
+        view.collapseNow()
+        let folder = Self.folder.map { HistoryFile(url: $0.appendingPathComponent("verlauf.json")) }
+        try? folder?.save(Self.history())
+        check(folder?.load() == Self.history(), "Verlauf: Speichern und Lesen klappt innerhalb der Sandbox")
+
+        replaceForTesting(History(days: [
+            DayPlan(day: yesterday, todos: [Todo(id: "x", title: "offen"), Todo(id: "y", title: "am Tag erledigt", done: true)]),
+            DayPlan(day: Days.adding(-20, to: today), todos: [Todo(id: "z", title: "alt")]),
+        ]))
+        view.expandNow()
+        click(view, view.pastPointForTesting)
+        guard past.isOpen, let window = past.viewForTesting else { print("FEHLER Knopf öffnet den Rückblick nicht"); exit(1) }
+        func saved(_ id: String) -> Todo? { savedHistoryForTesting.days.flatMap(\.todos).first { $0.id == id } }
+        func clickMark(_ id: String) { if let p = window.list.markForTesting(id) { click(window, p) } }
+        clickMark("x")
+        let late = saved("x")
+        clickMark("x")
+        clickMark("y")
+        check(late?.done == true && late?.late == true && saved("x")?.done == false && saved("y")?.done == true && saved("y")?.late == false,
+              "Rückblick: Klick trägt ein offenes Todo nach und nimmt das zurück, am Tag Erledigtes bleibt stehen")
+        clickMark(finished.todos[1].id)
+        check(plan.todos[1].done && !plan.todos[1].late, "Rückblick: Heutiges wird ganz normal abgehakt")
+        check(window.list.headingsForTesting.first?.hasPrefix(L("This week", "Diese Woche")) == true && !window.forward.isEnabled, "Rückblick: beginnt mit dieser Woche")
+        func press(_ button: NSView) { click(window, button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)) }
+        press(window.back)
+        let week = window.list.headingsForTesting.first?.hasPrefix(L("Last week", "Letzte Woche")) == true && window.offset == -1 && window.forward.isEnabled
+        for _ in 0..<9 { press(window.back) }
+        check(week && !window.back.isEnabled && window.offset < -1 && window.offset > -9, "Rückblick: Der Pfeil führt in die Vorwochen, bis zum ersten Todo")
+        func pick(_ choice: ChoiceView, _ i: Int) { click(window, choice.convert(NSPoint(x: choice.rect(i).midX, y: choice.bounds.midY), to: nil)) }
+        pick(window.modes, 1)
+        check(window.mode == .triangles && window.offset == 0 && window.mosaic.items.map(\.todo.id) == ["x", "y"] + plan.todos.map(\.id),
+              "Rückblick: Die letzten sieben Tage als Dreiecke, das älteste zuerst")
+        click(window, window.mosaic.centerForTesting(0))
+        check(saved("x")?.late == true && window.mosaic.items[0].todo.late, "Rückblick: Klick auf ein blaues Dreieck trägt das Todo nach")
+        pick(window.tiles, 1)
+        check(window.period == .week, "Rückblick: Felder wählen den Zeitraum")
+        press(window.closeButton)
+        check(!past.isOpen, "Rückblick: (x) schließt das Fenster")
+
+        // Widget mit den Dreiecken: Zeitraum wechseln, nachgetragenes erscheint, Klick öffnet den Rückblick.
+        guard let mini = triangles.view else { print("FEHLER Dreiecke-Widget fehlt"); exit(1) }
+        let periodBefore = Prefs.shared.trianglesPeriod
+        func choose(_ i: Int) { click(mini, mini.choice.convert(NSPoint(x: mini.choice.rect(i).midX, y: 12), to: nil)) }
+        choose(4)
+        let year = mini.period == .year && Prefs.shared.trianglesPeriod == .year && mini.mosaic.items.count >= 2
+        choose(0)
+        check(year && mini.period == .days && mini.mosaic.items.first?.todo.late == true && mini.mosaic.items.count == 2 + plan.todos.count,
+              "Dreiecke-Widget: wechselt den Zeitraum und zeigt dieselben Todos wie der Rückblick")
+        // Die Mitte eines Dreiecks ist nur gefüllt, wenn das Todo erledigt ist.
+        replaceForTesting(Self.plan(["a", "b", "c"], done: [1]))
+        let tileMosaic = mini.mosaic, states = Set(tileMosaic.items.map(\.todo.done))
+        let filled = tileMosaic.bitmapImageRepForCachingDisplay(in: tileMosaic.bounds).map { rep in
+            tileMosaic.cacheDisplay(in: tileMosaic.bounds, to: rep)
+            let scale = CGFloat(rep.pixelsWide) / tileMosaic.bounds.width
+            return tileMosaic.items.indices.map { i in
+                let c = tileMosaic.mosaic.corners(i), x = (c[0].x + c[1].x + c[2].x) / 3, y = (c[0].y + c[1].y + c[2].y) / 3
+                return (rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.alphaComponent ?? 0) > 0.5
+            }
+        }
+        check(states.count == 2 && filled == tileMosaic.items.map(\.todo.done), "Dreiecke-Widget: Offene Todos sind nur ein Rahmen, erledigte gefüllt")
+        click(mini, NSPoint(x: 85, y: 80))
+        check(past.isOpen && past.viewForTesting?.mode == .triangles && past.viewForTesting?.period == .days, "Dreiecke-Widget: Klick öffnet den Rückblick im selben Zeitraum")
+        past.close()
+        Prefs.shared.trianglesPeriod = periodBefore
+        triangles.enabled = false
+        check(triangles.view == nil, "Dreiecke-Widget: lässt sich ausschalten")
+        exit(failed ? 1 : 0)
+    }
+
+    /// Gibt die Ansichten als PNG (Base64) aus. In Dateien außerhalb ihres eigenen Ordners darf die App nicht schreiben.
+    private func printPictures() {
+        func picture(_ name: String, _ view: NSView?) {
+            guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) { print("\(name) \(png.base64EncodedString())") }
+        }
+        guard let view = island.viewForTesting, let tile = widget.viewForTesting else { exit(1) }
+        view.animated = false
+        let titles = Self.titles
+        let states: [(String, DayPlan)] = [
+            ("leer", Self.plan([])),
+            ("voll", Self.plan(titles)),
+            ("platz", Self.plan(titles, done: [0])),
+            ("zusatz", Self.plan(titles, done: [0, 2], then: [Self.dentist])),
+            ("fertig", Self.plan(titles, done: [0, 1, 2])),
+            ("haken", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist])),
+            ("haken2", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist, L("Water the plants", "Blumen gießen")])),
+        ]
+        for (name, state) in states {
+            replaceForTesting(state)
+            view.collapseNow()
+            picture("\(name)-ruhe", view)
+            view.expandNow()
+            picture("\(name)-insel", view)
+            if name == "voll" {
+                view.list.hoverForTesting(1)
+                picture("x-insel", view)
+                view.list.hoverForTesting(2, onClose: true)
+                picture("x-heiss", view)
+                view.list.hoverForTesting(nil)
+            }
+            tile.wide = true
+            picture("\(name)-widget", tile)
+            tile.wide = false
+            picture("\(name)-klein", tile)
+        }
+        for (name, state) in [("voll", Self.plan(titles)), ("zusatz", Self.plan(titles, done: [0], then: [Self.dentist]))] {
+            replaceForTesting(state)
+            view.collapseNow()
+            view.asksFocus = true
+            picture("fokus-\(name)", view)
+            view.asksFocus = false
+        }
+        replaceForTesting(Projects([L("Redesign the website", "Website neu gestalten"), L("Plan the summer trip", "Sommerreise planen"), L("Learn to bake bread", "Brot backen lernen")], since: Days.adding(-3, to: plan.day)))
+        view.expandNow()
+        picture("projekte-ruhe", view)
+        view.list.setLower(true)
+        picture("projekte-zu", view)
+        view.list.openSection = .projects
+        view.list.hoverForTesting(view.list.items.count - 4)
+        picture("projekte-auf", view)
+        view.list.hoverForTesting(nil)
+        tile.wide = true
+        tile.list.openSection = .projects
+        picture("projekte-widget", tile)
+        replaceForTesting(Projects((1...14).map { L("Project", "Projekt") + " \($0)" + ($0 == 2 ? L(" with a rather long name behind it", " mit einem ziemlich langen Namen dahinter") : "") }, since: Days.adding(-40, to: plan.day)))
+        picture("projekte-lang", view)
+        view.list.toggleAll()
+        picture("projekte-alle", view)
+        replaceForTesting(Self.history())
+        view.list.openSection = .past
+        tile.list.openSection = .past
+        if case .past(let p)? = view.list.items.last(where: { if case .past = $0 { true } else { false } }) { toggle(day: p.day, id: p.todo.id) }
+        picture("vortage-insel", view)
+        picture("vortage-widget", tile)
+        replaceForTesting(History())
+        picture("vortage-leer", tile)
+        tile.list.openSection = nil
+        view.collapseNow()
+        for wide in [true, false] {
+            tile.wide = wide
+            tile.asksFocus = true
+            picture("fokus-widget-\(wide)", tile)
+        }
+        tile.asksFocus = false
+        do {
+            var p = Self.plan(Self.titles, done: [2])
+            p.cycleMark(id: p.todos[1].id)
+            for _ in 0..<2 { p.cycleMark(id: p.todos[0].id) }
+            replaceForTesting(p)
+            view.collapseNow()
+            picture("pin-ruhe", view)
+            view.asksFocus = true
+            picture("pin-frage", view)
+            view.asksFocus = false
+            view.expandNow()
+            picture("pin-insel", view)
+            tile.wide = false
+            picture("pin-klein", tile)
+            let demo = FocusDemo(frame: NSRect(x: 0, y: 0, width: 308, height: FocusDemo.height))
+            for i in 0..<4 {
+                if i > 0 { demo.step() }
+                picture("demo-\(i)", demo)
+            }
+        }
+        settings.open(below: view.window?.frame ?? .zero, makeKey: false)
+        picture("einstellungen", settings.viewForTesting)
+        replaceForTesting(Self.plan(titles, done: [0], then: [Self.dentist]))
+        replaceForTesting(Self.history())
+        past.open(near: .zero, makeKey: false)
+        if let window = past.viewForTesting {
+            picture("rueck-tage", window)
+            window.step(-1)
+            picture("rueck-woche", window)
+            window.select(mode: .triangles)
+            picture("rueck-7", window)
+            window.select(period: .month)
+            window.mosaic.hoverForTesting(12)
+            picture("rueck-monat", window)
+            window.mosaic.hoverForTesting(nil)
+            window.select(period: .quarter)
+            picture("rueck-quartal", window)
+            window.select(period: .year)
+            picture("rueck-jahr", window)
+        }
+        if let mini = triangles.view {
+            let before = mini.period
+            for p in Period.allCases {
+                mini.period = p
+                picture("mini-\(p.rawValue)", mini)
+            }
+            mini.period = .month
+            mini.mosaic.hoverForTesting(12)
+            picture("mini-maus", mini)
+            mini.period = before
+            replaceForTesting(History())
+            replaceForTesting(DayPlan(day: plan.day))
+            picture("mini-leer", mini)
+        }
+        exit(0)
+    }
+}

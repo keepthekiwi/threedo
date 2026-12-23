@@ -1,0 +1,175 @@
+import AppKit
+import ThreeDoCore
+
+/// Farben und Schriften.
+@MainActor
+enum Theme {
+    static func rgb(_ hex: UInt32, alpha: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
+
+    /// Offene Todos.
+    static let open = rgb(0x64B5FF)
+    /// Erledigte Todos.
+    static let done = rgb(0x30D158)
+    /// Lila: im Fokus, und im Rückblick erst nachträglich abgehakt.
+    static let late = rgb(0xBF5AF2)
+    /// Hinweis, dass die Regel etwas nicht zulässt.
+    static let notice = rgb(0xFF9F0A)
+    static let island = NSColor.black
+    static let islandBorder = NSColor(white: 1, alpha: 0.10)
+    static let surface = rgb(0x1C1C1E)
+    static let raised = rgb(0x2C2C2E)
+    static let hover = NSColor(white: 1, alpha: 0.07)
+    static let border = NSColor(white: 1, alpha: 0.12)
+    static let faint = NSColor(white: 1, alpha: 0.22)
+    static let textPrimary = NSColor.white
+    static let textSecondary = rgb(0x98989F)
+
+    static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
+        NSFont.systemFont(ofSize: size, weight: weight)
+    }
+}
+
+/// Zeichenhilfen. Alles wird direkt gezeichnet, ohne Bilder.
+@MainActor
+enum Draw {
+    static func lineHeight(_ font: NSFont) -> CGFloat {
+        ceil(font.ascender - font.descender + font.leading)
+    }
+
+    static func width(_ s: String, font: NSFont) -> CGFloat {
+        ceil((s as NSString).size(withAttributes: [.font: font]).width)
+    }
+
+    /// Eine Zeile Text, senkrecht mittig in `rect`, bei Bedarf mit Auslassungspunkten gekürzt.
+    static func text(_ s: String, in rect: NSRect, font: NSFont, color: NSColor, alignment: NSTextAlignment = .left, struck: Bool = false) {
+        guard rect.width > 4 else { return }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        style.alignment = alignment
+        let h = lineHeight(font)
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: style]
+        if struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        NSAttributedString(string: s, attributes: attributes)
+            .draw(with: NSRect(x: rect.minX, y: rect.midY - h / 2, width: rect.width, height: h),
+                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+
+    /// Ein Systemsymbol, mittig in `rect`.
+    static func symbol(_ name: String, in rect: NSRect, pointSize: CGFloat, color: NSColor) {
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+            .applying(NSImage.SymbolConfiguration(hierarchicalColor: color))
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return }
+        let size = image.size
+        image.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height),
+                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    static func roundedFill(_ rect: NSRect, radius: CGFloat, color: NSColor) {
+        color.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+    }
+
+    static func ring(center: CGPoint, diameter: CGFloat, lineWidth: CGFloat, color: NSColor) {
+        color.setStroke()
+        let path = NSBezierPath(ovalIn: NSRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter))
+        path.lineWidth = lineWidth
+        path.stroke()
+    }
+
+    static func disc(center: CGPoint, diameter: CGFloat, color: NSColor) {
+        color.setFill()
+        NSBezierPath(ovalIn: NSRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)).fill()
+    }
+
+    /// Haken in einer Ansicht, deren y-Achse nach unten zeigt.
+    static func check(center c: CGPoint, scale: CGFloat, color: NSColor) {
+        let path = NSBezierPath()
+        path.move(to: NSPoint(x: c.x - 3.4 * scale, y: c.y + 0.2 * scale))
+        path.line(to: NSPoint(x: c.x - 1 * scale, y: c.y + 2.7 * scale))
+        path.line(to: NSPoint(x: c.x + 3.5 * scale, y: c.y - 2.6 * scale))
+        path.lineWidth = 1.8 * scale
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        color.setStroke()
+        path.stroke()
+    }
+
+    /// Der Kreis eines Todos: offen ein Ring, erledigt gefüllt mit Haken (nicht nur über die Farbe zu unterscheiden).
+    static func todoMark(center: CGPoint, done: Bool, mark: Int = 0, scale: CGFloat = 1, color: NSColor = Theme.done) {
+        if done {
+            disc(center: center, diameter: 16 * scale, color: color)
+            check(center: center, scale: scale, color: .black)
+        } else {
+            ring(center: center, diameter: 14.5 * scale, lineWidth: 1.5 * scale, color: mark > 0 ? Theme.late : Theme.open)
+            if mark == 2 { ring(center: center, diameter: 8 * scale, lineWidth: 1.5 * scale, color: Theme.late) }
+        }
+    }
+
+    private static let badgeSide: CGFloat = 12.5
+    private static let badgeStep: CGFloat = 9.83
+
+    /// Eine Form aus geraden Linien, gefüllt samt Linie. Dadurch sind die Ecken leicht rund.
+    static func shape(_ points: [CGPoint], _ color: NSColor, filled: Bool = true, line: CGFloat = 1.5) {
+        let path = NSBezierPath()
+        path.appendPoints(points)
+        path.lineWidth = line
+        path.lineJoinStyle = .round
+        guard filled else {
+            color.setStroke()
+            path.stroke()
+            return
+        }
+        // Halb durchsichtig dürfen sich Fläche und Linie nicht überdecken, sonst entsteht ein Rand.
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let alpha = color.alphaComponent
+        if alpha < 1 {
+            NSGraphicsContext.current?.cgContext.setAlpha(alpha)
+            NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+        }
+        color.withAlphaComponent(1).set()
+        path.fill()
+        path.stroke()
+        if alpha < 1 { NSGraphicsContext.current?.cgContext.endTransparencyLayer() }
+    }
+
+    /// Die Anzeige neben der Aussparung: drei Dreiecke, jedes zweite auf der Spitze. Jedes steht für eines der drei Todos des Tages:
+    /// offen blau, erledigt grün, noch frei nur ein Umriss. Ein offener Zusatz hängt ein weiteres an. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// Für eine Ansicht, deren y-Achse nach unten zeigt.
+    static func badge(center c: CGPoint, plan: DayPlan) {
+        let side = badgeSide, step = badgeStep, h = side * 0.866
+        let top = c.y - h / 2, bottom = c.y + h / 2, slots = Slot.slots(for: plan)
+        let left = c.x - (CGFloat(slots.count - 1) * step + side) / 2
+        if plan.isMainDone {
+            let right = left + 2 * step + side
+            shape([CGPoint(x: left, y: bottom), CGPoint(x: left + side / 2, y: top),
+                   CGPoint(x: right - side / 2, y: top), CGPoint(x: right, y: bottom)], Theme.done, filled: true)
+            check(center: CGPoint(x: (left + right) / 2, y: c.y), scale: 1, color: .black)
+        }
+        // Neben der Fläche mit Haken stehen nur noch die offenen Zusätze.
+        for (i, slot) in slots.enumerated() where !plan.isMainDone || i >= DayPlan.limit {
+            let x = left + CGFloat(i) * step
+            let (base, tip) = i % 2 == 1 ? (top, bottom) : (bottom, top)
+            let color = switch slot {
+            case .open: Theme.open
+            case .focus: Theme.late
+            case .done: Theme.done
+            case .free: Theme.faint
+            }
+            shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free)
+        }
+    }
+}
+
+private extension NSBezierPath {
+    /// Ein geschlossener Linienzug.
+    func appendPoints(_ points: [CGPoint]) {
+        guard let first = points.first else { return }
+        move(to: first)
+        points.dropFirst().forEach { line(to: $0) }
+        close()
+    }
+}
