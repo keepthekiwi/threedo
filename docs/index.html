@@ -48,9 +48,11 @@ p + p { margin-top: 1em; }
 .button { display: inline-block; font: 700 1.1rem var(--round); background: var(--ink); color: #fff; text-decoration: none; padding: 1rem 1.6rem; border-radius: 14px; }
 .button:hover { background: #1c3b63; }
 .small { font-size: 1rem; color: var(--ink-soft); margin-top: 1.2rem; }
+.invite { margin-top: .7rem; max-width: 46ch; }
 
 /* Insel zum Ausprobieren, hängt am oberen Rand */
-.island { position: relative; margin-top: -44px; z-index: 4; background: #000; color: #fff; border-radius: 0 0 30px 30px; padding: 0 14px 18px; font: 500 1.02rem/1.3 var(--text); min-height: 330px; }
+.island { position: relative; margin-top: -44px; z-index: 4; background: #000; color: #fff; border-radius: 0 0 30px 30px; padding: 0 14px 18px; font: 500 1.02rem/1.3 var(--text); clip-path: inset(0 0 0 0 round 0 0 30px 30px); transition: clip-path .55s cubic-bezier(.3, .9, .3, 1); }
+.island.closed { clip-path: inset(0 calc(50% - 66px) calc(100% - 44px) calc(50% - 66px) round 0 0 18px 18px); cursor: pointer; }
 .island header { display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 10px; font-size: .95rem; }
 .island header span:last-child { color: #a0a0a8; }
 .island ul { list-style: none; margin: 4px 0 0; padding: 0; }
@@ -65,11 +67,25 @@ p + p { margin-top: 1em; }
 .row.new { color: #98989f; }
 .row.new .o { border-color: #55555b; color: #98989f; font: 600 14px/1 var(--text); }
 .extra { color: #98989f; font-size: .88rem; padding: 8px 10px 2px; }
-.island .hint { padding: 12px 10px 0; font-size: .92rem; color: #a0a0a8; font-weight: 400; min-height: 3.4em; }
+.island .hint { padding: 12px 10px 0; font-size: .92rem; color: #a0a0a8; font-weight: 400; }
+.island header > *, .island ul, .island .hint { transition: opacity .3s .12s; }
+.island.closed header > :not(.mark), .island.closed ul, .island.closed .hint { opacity: 0; transition-delay: 0s; }
+.island .mark { position: absolute; left: 50%; top: 11px; width: 62px; margin-left: -31px; opacity: 0; overflow: visible; }
+.island.closed .mark { opacity: 1; }
+.mark path { fill: var(--open); stroke: var(--open); stroke-width: 3; stroke-linejoin: round; transition: fill .3s, stroke .3s; }
+.mark path.ok { fill: var(--done); stroke: var(--done); }
+.island li { transition: opacity .35s, transform .35s cubic-bezier(.2, .9, .3, 1); }
+.island li.wait { opacity: 0; transform: translateY(10px); }
+.row.pop .o { animation: pop .4s cubic-bezier(.2, .9, .3, 1.3); }
+@keyframes pop { 40% { transform: scale(1.35); } }
+.pointer { position: absolute; left: 0; top: 0; z-index: 2; width: 22px; pointer-events: none; opacity: 0; transition: transform .7s cubic-bezier(.4, 0, .2, 1), opacity .25s; }
+.pointer path { fill: #fff; stroke: #000; stroke-width: 1.5; stroke-linejoin: round; transform-origin: 3px 3px; transition: transform .12s; }
+.pointer.on { opacity: 1; }
+.pointer.down path { transform: scale(.78); }
 .island .again { color: var(--open); background: none; border: 0; font: inherit; padding: 4px 0; cursor: pointer; text-decoration: underline; }
-.stage { position: absolute; inset: 44px 0 0; pointer-events: none; opacity: 0; transition: opacity .25s; background: rgb(0 0 0 / .84); border-radius: 0 0 30px 30px; display: grid; place-items: center; }
+.stage { position: absolute; inset: 44px 0 0; pointer-events: none; opacity: 0; transition: opacity .25s; background: #000; border-radius: 0 0 30px 30px; display: grid; grid-template: 100% / 100%; place-items: center; }
 .stage.on { opacity: 1; }
-.stage svg { width: 72%; overflow: visible; }
+.stage svg { width: 72%; height: 84%; overflow: visible; }
 .stage path { stroke-linejoin: round; stroke-width: 2.4; transform-box: fill-box; transform-origin: center; opacity: 0; }
 .stage.on path { animation: land .5s cubic-bezier(.2, .9, .3, 1.15) both; animation-delay: calc(var(--i) * 1ms); }
 .stage.lit path { fill: var(--done) !important; stroke: var(--done) !important; transition: fill .35s, stroke .35s; }
@@ -133,7 +149,8 @@ footer a { color: #fff; }
 @media (max-width: 860px) {
   .hero .wrap, .problem .wrap, .rule .wrap, .f, .two { grid-template-columns: minmax(0, 1fr); gap: 2.4rem; }
   .hero .wrap { gap: 0; }
-  .island { order: -1; margin-top: 0; border-radius: 30px; margin-block: 1.2rem 0; }
+  .island { order: -1; margin-top: 0; border-radius: 30px; margin-block: 1.2rem 0; clip-path: inset(0 0 0 0 round 30px); }
+  .island.closed { clip-path: inset(0 calc(50% - 66px) calc(100% - 44px) calc(50% - 66px) round 22px); }
   .stage { border-radius: 0 0 30px 30px; }
   .f.flip > :first-child { order: 0; }
   .bar .hide { display: none; }
@@ -143,6 +160,7 @@ footer a { color: #fff; }
   html { scroll-behavior: auto; }
   .stage.on path { animation: none; opacity: 1; }
   .field path { transition: none; }
+  .island, .island *, .pointer { transition: none !important; animation: none !important; }
 }
 </style>
 </head>
@@ -159,20 +177,23 @@ footer a { color: #fff; }
 <main>
 <section class="hero"><div class="wrap">
   <div class="hero-text">
-    <h1><span lang="en">Three things. That’s the day.</span><span lang="de">Drei Dinge. Das ist der Tag.</span></h1>
-    <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick three to-dos for today. A new one only fits once one is done.</span><span lang="de">ThreeDo ist ein kleines Fokus-Werkzeug für deinen Mac. Du wählst drei Todos für heute. Ein neues passt erst dazu, wenn eins erledigt ist.</span></p>
+    <h1><span lang="en">Three things. One day.</span><span lang="de">Drei Dinge. Ein Tag.</span></h1>
+    <p class="lead"><span lang="en">ThreeDo is a small focus tool for your Mac. You pick MAX three to-dos for today. The rest can wait.</span><span lang="de">ThreeDo ist ein kleines Fokus-Werkzeug für deinen Mac. Du wählst MAXIMAL drei Todos für heute. Der Rest kann warten.</span></p>
     <div class="actions">
       <a class="button" href="https://github.com/keepthekiwi/threedo/releases/latest/download/ThreeDo.zip"><span lang="en">Download for Mac</span><span lang="de">Für den Mac laden</span></a>
       <a href="https://github.com/keepthekiwi/threedo"><span lang="en">View the source code</span><span lang="de">Quellcode ansehen</span></a>
     </div>
-    <p class="small"><span lang="en">Free and open source. Needs macOS 14 or later.</span><span lang="de">Kostenlos und quelloffen. Braucht macOS 14 oder neuer.</span></p>
+    <p class="small"><span lang="en">Free and open source. Runs on the latest macOS, and back to macOS 14.</span><span lang="de">Kostenlos und quelloffen. Läuft auf dem neuesten macOS und zurück bis macOS 14.</span></p>
+    <p class="small invite"><span lang="en">Make it your own and use it. If you like the idea behind ThreeDo, feel free to <a href="#thanks">leave a small donation</a>.</span><span lang="de">Pass es für dich an und nutz es. Wenn du die Idee von ThreeDo magst, lass gerne <a href="#thanks">eine kleine Spende</a> da.</span></p>
   </div>
 
   <div class="island" id="island">
-    <header><strong>ThreeDo</strong><span id="state" aria-live="polite"></span></header>
+    <header><strong>ThreeDo</strong><span id="state" aria-live="polite"></span>
+      <svg class="mark" id="mark" viewBox="0 0 68 24" aria-hidden="true"><path d="M2 22 13 3l11 19z"/><path d="M23 3h22L34 22z"/><path d="M44 22 55 3l11 19z"/></svg></header>
     <ul id="rows"></ul>
     <p class="hint" id="hint"></p>
     <div class="stage" id="stage" aria-hidden="true"></div>
+    <svg class="pointer" id="pointer" viewBox="0 0 22 30" aria-hidden="true"><path d="M3 2v21l5-4.6 3.4 7.9 3.7-1.6-3.4-7.7H19z"/></svg>
   </div>
 </div></section>
 
