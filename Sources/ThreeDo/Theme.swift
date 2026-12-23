@@ -110,6 +110,9 @@ enum Draw {
 
     private static let badgeSide: CGFloat = 12.5
     private static let badgeStep: CGFloat = 9.83
+    /// Die Dreiecke der offenen Zusätze sind halb so groß wie die drei des Tages.
+    private static let extraSide: CGFloat = badgeSide / 2
+    static let extraStep: CGFloat = 6
 
     /// Eine Form aus geraden Linien, gefüllt samt Linie. Dadurch sind die Ecken leicht rund.
     static func shape(_ points: [CGPoint], _ color: NSColor, filled: Bool = true, line: CGFloat = 1.5) {
@@ -137,12 +140,13 @@ enum Draw {
     }
 
     /// Die Anzeige neben der Aussparung: drei Dreiecke, jedes zweite auf der Spitze. Jedes steht für eines der drei Todos des Tages:
-    /// offen blau, erledigt grün, noch frei nur ein Umriss. Ein offener Zusatz hängt ein weiteres an. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// offen blau, erledigt grün, noch frei nur ein Umriss. Ein offener Zusatz hängt ein weiteres, halb so großes an. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
     /// Für eine Ansicht, deren y-Achse nach unten zeigt.
     static func badge(center c: CGPoint, plan: DayPlan) {
         let side = badgeSide, step = badgeStep, h = side * 0.866
         let top = c.y - h / 2, bottom = c.y + h / 2, slots = Slot.slots(for: plan)
-        let left = c.x - (CGFloat(slots.count - 1) * step + side) / 2
+        let extras = CGFloat(slots.count - DayPlan.limit)
+        let left = c.x - (2 * step + side + extras * extraStep) / 2
         if plan.isMainDone {
             let right = left + 2 * step + side
             shape([CGPoint(x: left, y: bottom), CGPoint(x: left + side / 2, y: top),
@@ -151,7 +155,10 @@ enum Draw {
         }
         // Neben der Fläche mit Haken stehen nur noch die offenen Zusätze.
         for (i, slot) in slots.enumerated() where !plan.isMainDone || i >= DayPlan.limit {
-            let x = left + CGFloat(i) * step
+            let small = i >= DayPlan.limit, side = small ? extraSide : side, h = side * 0.866
+            // Die Zusätze stehen auf derselben Grundlinie, der erste schmiegt sich an die Schräge des dritten Dreiecks.
+            let x = small ? left + 2 * step + badgeSide + CGFloat(i - DayPlan.limit) * extraStep : left + CGFloat(i) * step
+            let top = bottom - h
             let (base, tip) = i % 2 == 1 ? (top, bottom) : (bottom, top)
             let color = switch slot {
             case .open: Theme.open
@@ -159,7 +166,7 @@ enum Draw {
             case .done: Theme.done
             case .free: Theme.faint
             }
-            shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free)
+            shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free, line: small ? 0.9 : 1.5)
         }
     }
 }

@@ -499,7 +499,7 @@ extension AppDelegate {
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
         let three = rests(62)
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0], then: ["d"]))
-        let four = rests(72)
+        let four = rests(68)
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
         check(three && four && rests(62), "Insel: Ein offener Zusatz macht sie breiter, danach wird sie wieder schmal")
         // Im Widget erscheint der untere Teil wie in der Insel erst mit der Maus. Ist die Maus ganz weg, klappt dort auch Aufgeklapptes zu, wie beim Schließen der Insel.
@@ -880,6 +880,7 @@ extension AppDelegate {
             ("fertig", Self.plan(titles, done: [0, 1, 2])),
             ("haken", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist])),
             ("haken2", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist, L("Water the plants", "Blumen gießen")])),
+            ("zusatz3", Self.plan(titles, done: [0, 1, 2], then: [Self.dentist, L("Water the plants", "Blumen gießen"), L("Buy bread", "Brot kaufen")])),
         ]
         for (name, state) in states {
             replaceForTesting(state)
