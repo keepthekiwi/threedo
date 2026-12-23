@@ -618,9 +618,15 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             endDrag()
             return
         }
+        guard (superview as? WidgetView)?.wasDragged != true else { return }
+        guard let target else { return finishEditing(commit: true) }
+        // In der bearbeiteten Zeile beendet nur der Kreis die Eingabe. Der zweite Klick eines Doppelklicks, der sie gerade geöffnet hat, nicht.
+        if isEdited(target) {
+            if event.clickCount < 2, convert(pressPoint, from: nil).x < ItemView.titleX { finishEditing(commit: true) }
+            return
+        }
         // Rückt zwischen Drücken und Loslassen eine andere Zeile unter die Maus, gilt der Klick nicht.
-        guard let target, (superview as? WidgetView)?.wasDragged != true,
-              let i = index(at: convert(event.locationInWindow, from: nil)), items[i] == target, !isEdited(target) else { return }
+        guard let i = index(at: convert(event.locationInWindow, from: nil)), items[i] == target else { return }
         if case .section(let section, _, let isOpen) = target {
             finishEditing(commit: true)
             // Beim Zuklappen steht die Maus noch hier, der untere Teil bleibt also da.
@@ -659,12 +665,17 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         case .add: beginEditing(.new)
         case .suggestion(let project): beginEditing(.suggestion(project.id))
         case .addProject: beginEditing(.newProject)
-        case .peek: setLower(true)
-        case .past(let past) where onMark: actions?.toggle(day: past.day, id: past.todo.id)
+        case .peek:
+            finishEditing(commit: true)
+            setLower(true)
+        case .past(let past) where onMark:
+            finishEditing(commit: true)
+            actions?.toggle(day: past.day, id: past.todo.id)
         case .all:
             finishEditing(commit: true)
             toggleAll()
-        case .free, .heading, .section, .past, .week, .more, .line: break
+        // Ein Klick daneben beendet nur die Eingabe.
+        case .free, .heading, .section, .past, .week, .more, .line: finishEditing(commit: true)
         }
     }
 

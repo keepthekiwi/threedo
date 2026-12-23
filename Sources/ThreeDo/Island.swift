@@ -470,6 +470,8 @@ final class IslandView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        // Klicks in der Liste wertet sie selbst aus.
+        if expanded, !list.frame.contains(convert(event.locationInWindow, from: nil)) { list.finishEditing(commit: true) }
         if !expanded {
             // Erst aufklappen, dann die Frage beantworten: So geht das eine ins andere über.
             let asked = asksFocus
