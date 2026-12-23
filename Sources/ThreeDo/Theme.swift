@@ -140,7 +140,7 @@ enum Draw {
     }
 
     /// Die Anzeige neben der Aussparung: drei Dreiecke, jedes zweite auf der Spitze. Jedes steht für eines der drei Todos des Tages:
-    /// offen blau, erledigt grün, noch frei nur ein Umriss. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// offen blau, erledigt grün, noch frei nur ein blauer Umriss. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
     /// Jeder Zusatz hängt ein halb so großes an, für das dasselbe gilt.
     /// Für eine Ansicht, deren y-Achse nach unten zeigt.
     static func badge(center c: CGPoint, plan: DayPlan) {
@@ -170,10 +170,9 @@ enum Draw {
     private static func triangle(_ slot: Slot, x: CGFloat, bottom: CGFloat, side: CGFloat, tipUp: Bool, line: CGFloat) {
         let top = bottom - side * 0.866, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
         let color = switch slot {
-        case .open: Theme.open
+        case .open, .free: Theme.open
         case .focus: Theme.late
         case .done, .trio: Theme.done
-        case .free: Theme.faint
         }
         shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free, line: line)
     }
