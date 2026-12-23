@@ -4,7 +4,7 @@
 
 [Webseite](https://keepthekiwi.github.io/threedo/?lang=de) | [Download](https://github.com/keepthekiwi/threedo/releases/latest) | [English](README.md)
 
-Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren. ThreeDo ist keine Todo-Liste, sondern ein kleines Fokus-Werkzeug für den Mac: Du wählst drei Dinge für heute, und das ist der Tag.
+Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren. ThreeDo ist keine Todo-Liste, sondern ein kleines Fokus-Tool für den Mac: Du wählst drei Dinge für heute, und das ist der Tag.
 
 <img src="docs/img/projekte-ruhe-de.webp" width="340" alt="ThreeDo aufgeklappt: ein Todo erledigt, zwei offen, ein Zusatz"> <img src="docs/img/finale-de.webp" width="340" alt="Animation: Kleine Dreiecke bauen ein großes">
 
@@ -20,7 +20,7 @@ Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren
 - **Fokus:** Ein Rechtsklick auf den Kreis färbt ihn lila, ein zweiter heftet das Todo unter die Dreiecke, ein dritter schaltet den Fokus wieder aus.
 - **„Fokus?“:** Nach 45 bis 90 Minuten schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es. Klickst du die Frage weg, schaut es nach 40 bis 60 Minuten wieder nach. Die Zeiten kannst du ändern oder die Frage abschalten.
 - **Rückblick:** die letzten sieben Tage als Liste, oder Woche, Monat, Quartal und Jahr als Dreiecke. Später Erledigtes kannst du nachtragen, es wird lila.
-- **Projekte & Next:** eine Liste für das, was als Nächstes kommt. Abhaken kann man dort nichts.
+- **Projekte & Next:** eine Liste für das, was als Nächstes kommt. Abhaken kann man dort nichts. Bis zu drei Projekte lassen sich mit Rechtsklick markieren: Sie werden lila, rücken nach oben und stehen an jedem neuen Tag auf deinen freien Todo-Plätzen.
 - **Zwei Schreibtisch-Widgets**, verschiebbar und abschaltbar.
 - **Fragen** über der leeren Liste helfen beim Auswählen. Du kannst eigene ergänzen und jede entfernen.
 - **Englisch und Deutsch**, umschaltbar in den Einstellungen. Beim ersten Start ist es Englisch.

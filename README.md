@@ -20,7 +20,7 @@ Most of us have far too many to-dos. It is enough to focus on three. ThreeDo is 
 - **Focus:** right-click a circle to turn it purple, right-click again to pin the to-do below the triangles, a third time to switch it off.
 - **“Focus?”:** after 45 to 90 minutes ThreeDo checks. If one of your three is still open and you haven’t checked anything off since the last time, it asks. Click the question away and the next check comes after 40 to 60 minutes. You can change the times or turn it off.
 - **Look back:** the last seven days as a list, or week, month, quarter and year as triangles. To-dos you finished later can still be checked off and turn purple.
-- **Projects & Next:** a list for what is coming up. Nothing to check off there.
+- **Projects & Next:** a list for what is coming up. Nothing to check off there. Right-click up to three projects to mark them: they turn purple, move to the top, and wait on your free to-do slots each new day.
 - **Two desktop widgets** that you can move or turn off.
 - **Questions** above the empty list to help you choose. You can add your own and remove any.
 - **English and German**, switchable in the settings. It starts in English.

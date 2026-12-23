@@ -15,7 +15,7 @@ const words = {
     done: "Alles geschafft", open: (n) => `Noch ${n} offen`, again: "Tag neu beginnen", watch: "Noch mal ansehen",
     show: ["Such dir drei Dinge für heute aus.", "Dann eins nach dem anderen.", "Alle drei geschafft. Das war der Tag."],
     hint: ["Probier es aus: Hak ein Todo ab.", "Jetzt ist Platz für ein neues. Oder schaff deine drei.", "Die Liste ist voll. Erledige erst etwas.", "Weiter, bis deine drei geschafft sind.", "Deine drei sind geschafft. Das war der Tag."],
-    about: "ThreeDo ist ein kleines, kostenloses Fokus-Werkzeug für den Mac. Du wählst drei Todos für heute, ein neues passt erst dazu, wenn eins erledigt ist. Kein Konto, kein Netzwerk, Open Source.",
+    about: "ThreeDo ist ein kleines, kostenloses Fokus-Tool für den Mac. Du wählst drei Todos für heute, ein neues passt erst dazu, wenn eins erledigt ist. Kein Konto, kein Netzwerk, Open Source.",
     title: "ThreeDo: drei Dinge am Tag, auf deinem Mac", field: "Viele Dreiecke, drei davon stechen hervor",
   },
 };

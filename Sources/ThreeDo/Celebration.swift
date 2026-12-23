@@ -68,7 +68,6 @@ final class Celebration: PieceView {
         animate(inner, "position", [top(0)] + steps.map(top) + [top(rows - 1)], [0] + steps.map(lands) + [1], time, after: delay)
         animate(outer, "transform.scale", [1] + steps.flatMap { _ in [1, 1.07, 1] } + [1, 1.16, 1, 1, 0.7],
                 [0] + steps.flatMap { [lands($0) - 0.005, lands($0) + 0.02, lands($0) + 0.05] } + [glow, glow + 0.035, glow + 0.09, 0.92, 1], time, after: delay)
-        burst(layer, center, after: delay + time * glow)
         for row in steps {
             for i in 0...(2 * row) {
                 let up = i % 2 == 0, turn: CGFloat = up ? 0 : .pi
@@ -100,20 +99,6 @@ final class Celebration: PieceView {
         veil.opacity = 0
         layer.addSublayer(veil)
         animate(veil, "opacity", [0, strength, strength, 0], [0, 0.18, 0.88, 1], time, after: delay)
-    }
-
-    /// Kleine Dreiecke stieben auseinander.
-    private func burst(_ layer: CALayer, _ center: CGPoint, after delay: Double) {
-        let count = 16
-        for i in 0..<count {
-            let angle = CGFloat(i) / CGFloat(count) * 2 * .pi + .random(in: -0.15...0.15), far = CGFloat.random(in: 48...96)
-            let end = CGPoint(x: center.x + cos(angle) * far, y: center.y + sin(angle) * far)
-            let piece = shape(triangle(side: .random(in: 5...9)), Self.colors[i % 3], at: end, line: 1)
-            layer.addSublayer(piece)
-            animate(piece, "position", [center, end, CGPoint(x: end.x, y: end.y + 10)], [0, 0.6, 1], 0.95, .easeOut, after: delay)
-            animate(piece, "transform.rotation.z", [0, CGFloat.random(in: -4...4)], nil, 0.95, after: delay)
-            animate(piece, "opacity", [1, 1, 0], [0, 0.55, 1], 0.95, after: delay)
-        }
     }
 
     // MARK: Teile

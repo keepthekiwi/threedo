@@ -3,6 +3,8 @@ public enum ListItem: Equatable, Sendable {
     case todo(Todo)
     /// Zeile zum Hinzufügen. Es gibt sie nur, wenn die Regel ein neues Todo erlaubt.
     case add
+    /// Freier Platz, auf dem ein markiertes Projekt halb durchsichtig zu einem Todo einlädt.
+    case suggestion(Project)
     /// Noch freier Platz unter den drei Todos des Tages.
     case free
     /// Überschrift über den Zusätzen.
@@ -84,10 +86,12 @@ public enum ListItem: Equatable, Sendable {
     /// Mehr Zusätze zeigt die Liste nicht auf einmal, damit sie auch an langen Tagen kurz bleibt.
     public static let visibleExtras = 5
 
-    public static func items(for plan: DayPlan) -> [ListItem] {
+    /// `suggestions` stehen auf den freien Plätzen vor der Zeile zum Hinzufügen. `keepsAdd`: Diese Zeile bleibt in jedem Fall.
+    public static func items(for plan: DayPlan, suggestions: [Project] = [], keepsAdd: Bool = false) -> [ListItem] {
         var items = plan.base.map(ListItem.todo)
         if !plan.nextIsExtra {
-            items.append(.add)
+            items += suggestions.prefix(DayPlan.limit - items.count - (keepsAdd ? 1 : 0)).map(ListItem.suggestion)
+            if items.count < DayPlan.limit { items.append(.add) }
             while items.count < DayPlan.limit { items.append(.free) }
         }
         // Es gibt immer nur eine Zeile zum Hinzufügen: oben, solange dort ein Platz frei ist, sonst bei den Zusätzen.

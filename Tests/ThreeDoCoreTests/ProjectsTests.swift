@@ -56,4 +56,45 @@ import Testing
         let filled = old.fillDates("2026-12-23"), again = old.fillDates("2026-12-30")
         #expect(filled && !again && old.items.map(\.since) == ["2026-12-23", "2026-12-24"])
     }
+
+    @Test func hoechstensDreiMarkiertUndDieStehenOben() throws {
+        var p = Projects(["a", "b", "c", "d", "e"])
+        let id = Dictionary(uniqueKeysWithValues: p.items.map { ($0.title, $0.id) })
+        for t in ["d", "b", "e"] { p.toggleMark(id: id[t]!) }
+        #expect(p.items.map(\.title) == ["d", "b", "e", "a", "c"] && p.marked.count == 3)
+        let fourth = p.toggleMark(id: id["a"]!)
+        // Markierte und übrige bleiben beim Ziehen unter sich.
+        let across = p.move(id: id["a"]!, onto: id["d"]!), inside = p.move(id: id["e"]!, onto: id["d"]!)
+        #expect(!fourth && !across && inside && p.items.map(\.title) == ["e", "d", "b", "a", "c"])
+        p.toggleMark(id: id["e"]!)
+        #expect(p.items.map(\.title) == ["d", "b", "e", "a", "c"] && p.marked.map(\.title) == ["d", "b"])
+        let again = try JSONDecoder().decode(Projects.self, from: JSONEncoder().encode(p))
+        #expect(again == p)
+        // Ausgeschaltet darf frei sortiert werden, beim Einschalten rücken die markierten wieder nach oben.
+        #expect(p.unmarked.marked.isEmpty && p.unmarked.items.map(\.id) == p.items.map(\.id))
+        p.move(id: id["c"]!, onto: id["d"]!, grouped: false)
+        let sorted = p.groupMarked(), twice = p.groupMarked()
+        #expect(sorted && !twice && p.items.map(\.title) == ["d", "b", "c", "e", "a"])
+    }
+
+    @Test func markierteStehenAufFreienPlaetzen() throws {
+        var p = Projects(["a", "b", "c"]), plan = DayPlan(day: "2026-12-24")
+        p.toggleMark(id: p.items[0].id)
+        p.toggleMark(id: p.items[1].id)
+        let a = p.items[0], b = p.items[1]
+        func rows(keepsAdd: Bool = false) -> [ListItem] { ListItem.items(for: plan, suggestions: p.suggestions(for: plan), keepsAdd: keepsAdd) }
+        #expect(rows() == [.suggestion(a), .suggestion(b), .add])
+        // Ein Todo für das Projekt nimmt den Vorschlag weg, auch wenn es schon erledigt ist.
+        plan.add("für b", project: b.id)
+        plan.toggle(id: plan.todos[0].id)
+        #expect(rows() == [.todo(plan.todos[0]), .suggestion(a), .add])
+        plan.add("frei")
+        #expect(rows().last == .suggestion(a) && rows(keepsAdd: true).last == .add)
+        let saved = try JSONDecoder().decode(DayPlan.self, from: JSONEncoder().encode(plan))
+        #expect(saved == plan && saved.todos.map(\.project) == [b.id, nil])
+        plan.add("drittes")
+        #expect(rows().prefix(3).allSatisfy { if case .todo = $0 { true } else { false } } && !rows().contains(.suggestion(a)))
+        plan.roll(to: "2026-12-25")
+        #expect(rows() == [.suggestion(a), .suggestion(b), .add])
+    }
 }
