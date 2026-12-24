@@ -413,7 +413,11 @@ extension AppDelegate {
             dragRow(list, first + 2, first + 8)
             check(up && projects.items.map(\.title) == (1...14).map { "p\($0)" } && list.settledForTesting, "\(name): Projekte lassen sich über den Strich hinweg ziehen, er bleibt nach den ersten fünf")
             func shown() -> Int { list.shownForTesting.count { if case .project = $0 { true } else { false } } }
-            let ten = shown()
+            let ten = shown(), panel = list.topPanelFitsForTesting
+            replaceForTesting(Projects((1...5).map { "p\($0)" }))
+            let plain = list.topPanelFitsForTesting && !list.items.contains(.line)
+            replaceForTesting(Projects((1...14).map { "p\($0)" }))
+            check(panel && plain && list.topPanelFitsForTesting, "\(name): Die Fläche liegt hinter den ersten fünf Projekten, aber erst ab dem sechsten")
             // Der Knopf steht über der Überschrift der Vortage.
             clickRow(list, list.items.count - 2)
             let all = shown()
@@ -544,6 +548,55 @@ extension AppDelegate {
         let done = plan.todos[3].done && rests(68)
         replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
         check(three && four && done && rests(62), "Insel: Ein Zusatz macht sie breiter und bleibt auch abgehakt stehen, ohne ihn ist sie wieder schmal")
+        // "Projekte & Next" und "Vortage" gehen auch auf, wenn die Maus einen Moment darauf steht.
+        view.staysOpen = true
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            replaceForTesting(Projects((1...6).map { "p\($0)" }))
+            if name == "Insel" { view.expandNow() }
+            list.openSection = nil
+            func move(_ y: CGFloat) {
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: list.convert(NSPoint(x: 60, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                                              windowNumber: list.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { list.mouseMoved(with: e) }
+            }
+            func height() -> CGFloat { list.window?.frame.height ?? 0 }
+            let closed = height(), first = list.todoItems.count
+            move(list.rects()[first].midY)
+            move(10)
+            wait(0.4)
+            let passes = list.openSection == nil
+            move(list.rects()[first].midY)
+            let opens = reached { list.projectsOpen }
+            clickRow(list, first)
+            let keeps = list.projectsOpen
+            wait(0.6)
+            clickRow(list, first)
+            move(list.rects()[first].midY + 2)
+            wait(0.4)
+            let closes = list.openSection == nil && reached { height() == closed }
+            move(10)
+            move(list.rects()[first].midY)
+            let again = reached { list.projectsOpen }
+            check(passes && opens && keeps && closes && again,
+                  "\(name): Überschriften gehen auf, wenn die Maus darauf steht, ein Klick klappt sie wieder zu \([passes, opens, keeps, closes, again])")
+            let tall = height()
+            move(list.rects()[list.items.count - 1].midY)
+            let switches = reached { list.openSection == .past } && height() == tall
+            wait(0.6)
+            clickRow(list, first + 1)
+            check(switches && list.openSection == nil && reached { height() == closed }, "\(name): Der Wechsel zu den Vortagen lässt die Liste unter der Maus nicht schrumpfen")
+            move(10)
+            list.beginEditing(.existing(plan.todos[0].id))
+            move(list.rects()[first].midY)
+            wait(0.4)
+            check(list.editing != nil && list.openSection == nil, "\(name): Während der Eingabe klappt beim Drüberfahren nichts auf")
+            list.finishEditing(commit: false)
+            move(10)
+        }
+        replaceForTesting(Projects())
+        view.staysOpen = false
+        view.collapseNow()
+        _ = reached { !view.windowExpanded }
         // Im Widget erscheint der untere Teil wie in der Insel erst mit der Maus. Ist die Maus ganz weg, klappt dort auch Aufgeklapptes zu, wie beim Schließen der Insel.
         do {
             replaceForTesting(Self.plan(["a", "b", "c"]))
@@ -621,6 +674,8 @@ extension AppDelegate {
             let quiet = list.items == list.todoItems + [.peek] && reached { height() == low }
             move(list.rects()[3].midY)
             let shown = reached { list.showsLower && height() == low + 52 } && list.shownForTesting.count == 5
+            wait(0.4)
+            let rests = list.openSection == nil
             clickRow(list, 4)
             let past = list.openSection == .past
             move(10)
@@ -631,7 +686,7 @@ extension AppDelegate {
             let still = list.openSection == nil && list.showsLower
             move(10)
             let gone = reached { !list.showsLower && height() == low } && list.shownForTesting.count == 4
-            check(quiet && shown && plan.todos.count == 3, "Insel: Unter den Todos steht nur ein Pfeil, mit der Maus darauf erscheint der untere Teil")
+            check(quiet && shown && rests && plan.todos.count == 3, "Insel: Unter den Todos steht nur ein Pfeil, mit der Maus darauf erscheint der untere Teil")
             check(past && keeps && still && gone, "Insel: Aufgeklapptes bleibt stehen, sonst geht der untere Teil wieder, sobald die Maus oben ist")
             list.hidesLower = false
             view.staysOpen = false
@@ -997,6 +1052,9 @@ extension AppDelegate {
         picture("projekte-lang", view)
         view.list.toggleAll()
         picture("projekte-alle", view)
+        for i in [2, 1] { markProject(id: projects.items[i].id) }
+        picture("projekte-alle-lila", view)
+        picture("projekte-alle-lila-widget", tile)
         replaceForTesting(Self.history())
         view.list.openSection = .past
         tile.list.openSection = .past

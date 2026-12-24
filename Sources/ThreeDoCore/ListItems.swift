@@ -15,7 +15,7 @@ public enum ListItem: Equatable, Sendable {
     case section(Section, count: Int, open: Bool)
     /// `top`: eines der ersten fünf.
     case project(Project, top: Bool)
-    /// Strich unter den ersten fünf Projekten.
+    /// Trennung unter den ersten fünf Projekten.
     case line
     /// Knopf: alle Projekte auf einmal zeigen oder wieder nur den Ausschnitt.
     case all(count: Int, shown: Bool)
@@ -76,7 +76,7 @@ public enum ListItem: Equatable, Sendable {
         guard open else { return [heading] }
         let first = min(max(offset, 0), lastOffset(projects, all: fitting)), shown = all.dropFirst(first).prefix(fitting ?? visibleProjects)
         var rows = shown.indices.map { ListItem.project(all[$0], top: $0 < topProjects) }
-        // Der Strich rollt mit und steht nur da, wenn darunter noch etwas kommt.
+        // Die Trennung rollt mit und steht nur da, wenn darunter noch etwas kommt.
         if all.count > topProjects, first < topProjects { rows.insert(.line, at: topProjects - first) }
         rows.append(.addProject(above: first, below: all.count - first - shown.count))
         if all.count > visibleProjects { rows.append(.all(count: all.count, shown: fitting != nil)) }
