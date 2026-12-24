@@ -99,6 +99,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     var openSection: ListItem.Section? {
         didSet {
             guard openSection != oldValue else { return }
+            minHeight = keptHeight
+            keptHeight = 0
             offset = 0
             scrolled = 0
             showsAll = false
@@ -107,6 +109,45 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         }
     }
     var projectsOpen: Bool { openSection == .projects }
+    /// So hoch bleibt die Liste mindestens, bis der offene Teil wechselt.
+    private var minHeight: CGFloat = 0
+    private var keptHeight: CGFloat = 0
+
+    /// Wo die Maus steht, und die Überschrift darunter.
+    private var pointer: NSPoint?
+    private var hoveredSection: ListItem.Section?
+    /// Bis dahin gelten Klicks nicht: Wer beim Drüberfahren auch klickt, will nicht gleich wieder zuklappen.
+    private var ignoresClicksUntil = Date.distantPast
+
+    /// Steht die Maus einen Moment auf einer zugeklappten Überschrift, geht sie auf. Nach einem Klick zum Zuklappen
+    /// bleibt sie zu, bis die Maus einmal weg war. Erscheint sie erst unter der ruhenden Maus, zählt das noch nicht:
+    /// Sonst ginge sie auf, sobald die Maus zum Pfeil kommt, und die Knöpfe rückten weg.
+    private func trackSection() {
+        var now: ListItem.Section?
+        if let i = pointer.flatMap(index), case .section(let section, _, _) = items[i] { now = section }
+        guard now != hoveredSection else { return }
+        hoveredSection = now
+        cancelHoverOpen()
+        if now != nil { perform(#selector(openHovered), with: nil, afterDelay: 0.25) }
+    }
+
+    private func cancelHoverOpen() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(openHovered), object: nil)
+    }
+
+    @objc private func openHovered() {
+        guard let section = hoveredSection, section != openSection, showsLower, editing == nil, drag == nil, pressed == nil else { return }
+        // Gehen darüber die Projekte zu, stünde die Maus sonst unter der kürzeren Liste, und alles klappte zu.
+        if openSection == .projects { keptHeight = preferredHeight }
+        ignoresClicksUntil = Date().addingTimeInterval(0.5)
+        open(section)
+        hovered = pointer.flatMap(index)
+    }
+
+    private func open(_ section: ListItem.Section) {
+        if section == .past { actions?.refreshPast() }
+        openSection = section
+    }
 
     /// Der untere Teil ("Projekte & Next", "Vortage") erscheint erst, wenn die Maus dorthin kommt.
     var hidesLower = false { didSet { if hidesLower != oldValue { sync() } } }
@@ -166,7 +207,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private var fitting: Int? {
         guard showsAll else { return nil }
         guard let window, let screen = window.screen ?? NSScreen.main else { return ListItem.visibleProjects }
-        // Kopf, Fußzeile, beide Überschriften, Strich, Eingabe und Knopf.
+        // Kopf, Fußzeile, beide Überschriften, Trennung, Eingabe und Knopf.
         let rest = todoItems.reduce(questionHeight + 250) { $0 + height(of: $1) + Self.gap }
         return max(ListItem.visibleProjects, Int((window.frame.maxY - screen.visibleFrame.minY - rest) / 30))
     }
@@ -194,6 +235,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private func heightChanged(shrink: Bool = false) { onHeight?(shrink || (openSection == nil && editing == nil)) }
     private var keepsQuestion = false
     private let questionView = QuestionView(frame: .zero)
+    private let topPanel = TopPanelView(frame: .zero)
     var showsQuestion: Bool { question != nil && (plan.todos.isEmpty || keepsQuestion) }
     private var questionHeight: CGFloat { showsQuestion ? questionView.height + 10 : 0 }
 
@@ -213,7 +255,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     /// Eine Zeile wird gerade an eine andere Stelle gezogen.
     private struct Drag {
         let id: String
-        /// Zeilen, deren Plätze sie einnehmen darf: die drei des Tages, die Zusätze oder die Projekte. Der Strich gehört nicht dazu.
+        /// Zeilen, deren Plätze sie einnehmen darf: die drei des Tages, die Zusätze oder die Projekte. Die Trennung gehört nicht dazu.
         let group: [Int]
         /// Bisheriger und neuer Platz in `group`.
         let start: Int
@@ -248,6 +290,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     init(rowHeight: CGFloat) {
         self.rowHeight = rowHeight
         super.init(frame: .zero)
+        topPanel.isHidden = true
+        addSubview(topPanel)
         addSubview(questionView)
     }
 
@@ -308,7 +352,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     }
 
     var preferredHeight: CGFloat {
-        items.reduce(questionHeight - Self.gap) { $0 + height(of: $1) + Self.gap }
+        max(minHeight, items.reduce(questionHeight - Self.gap) { $0 + height(of: $1) + Self.gap })
     }
 
     func rects() -> [NSRect] {
@@ -332,6 +376,15 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     /// Nur für Prüfungen: die Zeilen, die wirklich zu sehen sind.
     var shownForTesting: [ListItem] { views.filter { !$0.isHidden && $0.frame.height > 1 }.compactMap(\.item) }
 
+    /// Nur für Prüfungen: Die Fläche liegt hinter allen Zeilen und umfasst genau die sichtbaren der ersten fünf Projekte.
+    var topPanelFitsForTesting: Bool {
+        let top = views.filter { if case .project(_, top: true)? = $0.item { true } else { false } }
+        guard items.contains(.line) else { return topPanel.isHidden }
+        guard let place = subviews.firstIndex(of: topPanel), let first = top.first else { return false }
+        return !topPanel.isHidden && topPanel.frame == top.reduce(first.frame) { $0.union($1.frame) }
+            && views.allSatisfy { v in subviews.firstIndex(of: v).map { $0 > place } == true }
+    }
+
     /// Bringt die Zeilen auf den aktuellen Stand. Gezeichnet wird nur, was sich geändert hat.
     private func sync() {
         guard bounds.width > 1 else { return }
@@ -340,10 +393,12 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         questionView.frame = NSRect(x: 8, y: 2, width: bounds.width - 16, height: questionView.height)
         while views.count < items.count {
             let v = ItemView(frame: .zero)
-            addSubview(v, positioned: .below, relativeTo: field)
+            // Über der Fläche, unter dem Eingabefeld.
+            addSubview(v, positioned: .above, relativeTo: topPanel)
             views.append(v)
         }
         while views.count > items.count { views.removeLast().removeFromSuperview() }
+        syncTopPanel(items, rects)
         // Nach dem Löschen kann unter der Maus eine Zeile liegen, die sich nicht anklicken lässt.
         if let h = hovered, !isClickable(h, in: items) { hovered = nil }
         for (i, v) in views.enumerated() {
@@ -355,6 +410,13 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             if v.editing { field?.frame = fieldFrame(rects[i]) }
         }
         syncToolTips(items, rects)
+    }
+
+    /// Legt die Fläche hinter die sichtbaren der ersten fünf Projekte. Kommt darunter nichts mehr, braucht es keine Trennung.
+    private func syncTopPanel(_ items: [ListItem], _ rects: [NSRect]) {
+        let top = zip(items, rects).filter { if case .project(_, top: true) = $0.0 { true } else { false } }.map(\.1)
+        topPanel.isHidden = top.isEmpty || !items.contains(.line)
+        if !topPanel.isHidden, let first = top.first { topPanel.frame = top.reduce(first) { $0.union($1) } }
     }
 
     /// Gekürzte Texte zeigt macOS beim Verweilen ganz. Besitzer ist die Ansicht selbst, denn macOS hält ihn nicht fest.
@@ -573,19 +635,27 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         let p = convert(event.locationInWindow, from: nil)
         hovered = index(at: p).flatMap { isEdited(items[$0]) ? nil : $0 }
         closeHot = isOnClose(p)
+        pointer = p
+        trackSection()
         wantLower(p.y >= lowerTop)
     }
 
     override func mouseExited(with event: NSEvent) {
         hovered = nil
+        // Auch hier zählt ein Verlassen nicht, das keines ist: Gerade Zugeklapptes ginge sonst gleich wieder auf.
+        if !mouseIsOver {
+            pointer = nil
+            trackSection()
+        }
         wantLower(false)
     }
 
     // Auf einem Todo beginnt das Umsortieren. Sonst gehen die Ereignisse zusätzlich an die umgebende Ansicht,
     // damit sich das Widget auch dort verschieben lässt.
     override func mouseDown(with event: NSEvent) {
+        cancelHoverOpen()
         pressPoint = event.locationInWindow
-        pressed = index(at: convert(pressPoint, from: nil)).map { items[$0] }
+        pressed = Date() < ignoresClicksUntil ? nil : index(at: convert(pressPoint, from: nil)).map { items[$0] }
         drag = nil
         pressedTodo = pressed.flatMap { entry($0)?.id }
         superview?.mouseDown(with: event)
@@ -632,8 +702,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             // Beim Zuklappen steht die Maus noch hier, der untere Teil bleibt also da.
             lowerShown = true
             lowerWanted = true
-            if section == .past, !isOpen { actions?.refreshPast() }
-            openSection = isOpen ? nil : section
+            hoveredSection = section
+            if isOpen { openSection = nil } else { open(section) }
             return
         }
         // Links der Kreis hakt ab, rechts das (x) löscht, der Rest der Zeile öffnet den Text. Maßgeblich ist, wo gedrückt wurde.

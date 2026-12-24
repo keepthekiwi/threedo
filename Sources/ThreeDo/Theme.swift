@@ -23,6 +23,8 @@ enum Theme {
     static let raised = rgb(0x2C2C2E)
     static let hover = NSColor(white: 1, alpha: 0.07)
     static let border = NSColor(white: 1, alpha: 0.12)
+    /// Fläche hinter den ersten fünf Projekten.
+    static let top = rgb(0x64B5FF, alpha: 0.30)
     static let faint = NSColor(white: 1, alpha: 0.22)
     static let textPrimary = NSColor.white
     static let textSecondary = rgb(0x98989F)

@@ -132,6 +132,11 @@ final class QuestionView: PieceView {
     }
 }
 
+/// Die Fläche hinter den ersten fünf Projekten. Sie hebt sie vom Rest der Liste ab.
+final class TopPanelView: PieceView {
+    override func draw(_ dirtyRect: NSRect) { Draw.roundedFill(bounds, radius: 10, color: Theme.top) }
+}
+
 /// Eine Zeile der Liste.
 final class ItemView: PieceView {
     static let titleX: CGFloat = 36
@@ -244,15 +249,15 @@ final class ItemView: PieceView {
             let age = project.age(today: today), font = Theme.font(11), showsAge = !hovered || lifted
             var room = drawClose(title)
             if showsAge {
-                Draw.text(age, in: title, font: font, color: project.marked ? Theme.textPrimary.withAlphaComponent(0.75) : Theme.textSecondary, alignment: .right)
+                Draw.text(age, in: title, font: font, color: top || project.marked ? Theme.textPrimary.withAlphaComponent(0.75) : Theme.textSecondary, alignment: .right)
                 room.size.width -= Draw.width(age, font: font) + 10
             }
             Draw.text(project.title, in: room, font: Theme.font(13), color: Theme.textPrimary)
         case .peek:
             Draw.symbol("chevron.compact.down", in: b, pointSize: 13, color: hovered ? Theme.textPrimary : Theme.textSecondary)
         case .line:
-            Theme.border.setFill()
-            NSRect(x: 12, y: b.midY.rounded(), width: b.width - 24, height: 1).fill()
+            // Nur Abstand: Die Trennung zeigt die Fläche hinter den ersten fünf.
+            break
         case .all(let count, let shown):
             let text = shown ? L("Show fewer", "Weniger zeigen") : L("Show all \(count)", "Alle \(count) zeigen"), font = Theme.font(11, .medium), color = hovered ? Theme.textPrimary : Theme.open
             Draw.symbol(shown ? "chevron.up" : "chevron.down", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: color)
