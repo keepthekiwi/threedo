@@ -334,6 +334,41 @@ extension AppDelegate {
             clickRow(list, first)
             check(!list.projectsOpen && reached { list.window?.frame.height == closedHeight }, "\(name): Zugeklappt ist die Liste wieder so hoch wie vorher")
         }
+        // Ein Doppelklick im Text markiert ein Wort, und die Eingabe bleibt offen: im offenen und im geschlossenen Todo, auch knapp über und unter dem Text.
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(Self.plan(["Kalender und Todo Liste", "b", "c"]))
+            if name == "Insel" { view.expandNow() }
+            let id = plan.todos[0].id, before = plan, font = Theme.font(13, .medium)
+            // Mitten auf dem letzten Buchstaben von "Todo".
+            let x = ItemView.titleX + (Draw.width("Kalender und Tod", font: font) + Draw.width("Kalender und Todo", font: font)) / 2
+            func press(_ y: CGFloat, count: Int) {
+                guard let window = list.window else { return }
+                let p = list.convert(NSPoint(x: x, y: list.rects()[0].minY + y), to: nil)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: count, pressure: 1) { window.sendEvent(e) }
+                }
+            }
+            func marked() -> String? { list.field?.currentEditor().map { ($0.string as NSString).substring(with: $0.selectedRange) } }
+            for open in [true, false] {
+                var stays = true, results: [String] = []
+                for y in [CGFloat(3), 17, list.rects()[0].height - 3] {
+                    if open { list.beginEditing(.existing(id)) } else { list.finishEditing(commit: false) }
+                    let start = hiddenCount(list)
+                    press(y, count: 1)
+                    let first = list.editing == .existing(id)
+                    press(y, count: 2)
+                    _ = reached { marked() == "Todo" }
+                    stays = stays && first && list.editing == .existing(id) && hiddenCount(list) == start
+                    results.append(marked() ?? "nichts")
+                }
+                check(stays && results == ["Todo", "Todo", "Todo"] && plan == before,
+                      "\(name): Doppelklick in einem \(open ? "offenen" : "geschlossenen") Todo markiert das Wort, die Eingabe bleibt offen (\(results.joined(separator: ", ")))")
+            }
+            type(list, "Aufgaben")
+            list.finishEditing(commit: true)
+            check(plan.todos[0].title == "Kalender und Aufgaben Liste", "\(name): Tippen ersetzt das markierte Wort")
+        }
         // Ein Klick woanders in ThreeDo beendet die Eingabe. Leeres verschwindet, Getipptes bleibt.
         for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
             guard let around = list.superview else { continue }

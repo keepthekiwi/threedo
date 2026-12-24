@@ -281,6 +281,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     }
     private var pressed: ListItem?
     private var pressPoint = NSPoint.zero
+    /// Gedrückt wurde auf der Liste selbst. Das Textfeld reicht sein Loslassen und Ziehen hierher weiter, das ist kein Klick auf die Liste.
+    private var pressedHere = false
     private var tracking: NSTrackingArea?
     private var toolTipState: [String] = []
 
@@ -657,6 +659,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     // damit sich das Widget auch dort verschieben lässt.
     override func mouseDown(with event: NSEvent) {
         cancelHoverOpen()
+        if isOnText(event) { return select(at: event) }
+        pressedHere = true
         pressPoint = event.locationInWindow
         pressed = Date() < ignoresClicksUntil ? nil : index(at: convert(pressPoint, from: nil)).map { items[$0] }
         drag = nil
@@ -664,7 +668,31 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         superview?.mouseDown(with: event)
     }
 
+    /// Das Textfeld ist flacher als seine Zeile. Auch knapp über und unter dem Text gilt ein Klick dem Text.
+    private func isOnText(_ event: NSEvent) -> Bool {
+        let p = convert(event.locationInWindow, from: nil)
+        guard p.x >= ItemView.titleX, let i = index(at: p) else { return false }
+        return isEdited(items[i])
+    }
+
+    /// Klick auf den Text in der Eingabe: einmal setzt den Cursor, zweimal markiert das Wort, dreimal alles.
+    private func select(at event: NSEvent) {
+        guard let window, let editor = field?.currentEditor() as? NSTextView else { return }
+        let p = NSPoint(x: editor.convert(event.locationInWindow, from: nil).x, y: editor.bounds.midY)
+        let gap = editor.characterIndexForInsertion(at: p)
+        switch event.clickCount {
+        case ..<2: editor.setSelectedRange(NSRange(location: gap, length: 0))
+        case 2:
+            // Für das Wort zählt der Buchstabe unter der Maus, nicht die nächste Lücke. Hinter dem Text gibt es keinen.
+            let letter = editor.characterIndex(for: window.convertPoint(toScreen: editor.convert(p, to: nil)))
+            let place = NSRange(location: letter < (editor.string as NSString).length ? letter : gap, length: 0)
+            editor.setSelectedRange(editor.selectionRange(forProposedRange: place, granularity: .selectByWord))
+        default: editor.selectAll(nil)
+        }
+    }
+
     override func mouseDragged(with event: NSEvent) {
+        guard pressedHere else { return }
         if let id = pressedTodo {
             let from = convert(pressPoint, from: nil), now = convert(event.locationInWindow, from: nil)
             if drag == nil {
@@ -683,6 +711,12 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard pressedHere else {
+            // Der erste Klick eines Doppelklicks hat die Eingabe erst geöffnet: Das Textfeld kennt ihn nicht und markiert nichts.
+            if event.clickCount == 2, field?.currentEditor()?.selectedRange.length == 0, isOnText(event) { select(at: event) }
+            return
+        }
+        pressedHere = false
         superview?.mouseUp(with: event)
         let target = pressed
         pressed = nil
