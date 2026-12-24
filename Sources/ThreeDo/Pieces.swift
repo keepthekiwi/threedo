@@ -70,6 +70,13 @@ class ToolPanel: TypingPanel {
         self.level = level
     }
 
+    /// Nur für Prüfungen: wie oft das Fenster verschwunden ist.
+    private(set) var hiddenCountForTesting = 0
+    override func orderOut(_ sender: Any?) {
+        hiddenCountForTesting += 1
+        super.orderOut(sender)
+    }
+
     override var canBecomeKey: Bool { acceptsTyping }
     override var canBecomeMain: Bool { false }
 
@@ -190,12 +197,12 @@ final class ItemView: PieceView {
     }
 
     /// Zeichnet beim Überfahren das (x) und gibt zurück, wie viel Platz dem Text bleibt.
-    private func drawClose(_ title: NSRect) -> NSRect {
+    private func drawClose(_ title: NSRect, color: NSColor = Theme.textSecondary) -> NSRect {
         guard hovered, !lifted else { return title }
         let close = CGPoint(x: bounds.maxX - Self.closeWidth / 2, y: bounds.midY)
         if closeHot { Draw.disc(center: close, diameter: 20, color: Theme.border) }
         Draw.symbol("xmark", in: NSRect(x: close.x - 8, y: close.y - 8, width: 16, height: 16), pointSize: 9,
-                    color: closeHot ? Theme.textPrimary : Theme.textSecondary)
+                    color: closeHot ? Theme.textPrimary : color)
         return NSRect(x: title.minX, y: title.minY, width: bounds.width - Self.closeWidth - title.minX, height: title.height)
     }
 
@@ -247,9 +254,11 @@ final class ItemView: PieceView {
             guard !editing else { return }
             // Beim Überfahren macht das Alter dem (x) Platz.
             let age = project.age(today: today), font = Theme.font(11), showsAge = !hovered || lifted
-            var room = drawClose(title)
+            // Auf der blauen und der lila Fläche braucht es mehr Kontrast.
+            let side = top || project.marked ? Theme.textPrimary.withAlphaComponent(0.75) : Theme.textSecondary
+            var room = drawClose(title, color: side)
             if showsAge {
-                Draw.text(age, in: title, font: font, color: top || project.marked ? Theme.textPrimary.withAlphaComponent(0.75) : Theme.textSecondary, alignment: .right)
+                Draw.text(age, in: title, font: font, color: side, alignment: .right)
                 room.size.width -= Draw.width(age, font: font) + 10
             }
             Draw.text(project.title, in: room, font: Theme.font(13), color: Theme.textPrimary)
