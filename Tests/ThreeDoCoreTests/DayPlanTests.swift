@@ -332,3 +332,65 @@ private func plan(_ titles: String...) -> DayPlan {
         #expect(IslandPlacement.x(width: 340, screen: screen, notchMaxX: nil, neighborMaxX: 1550) == 1260)
     }
 }
+
+@Suite struct Untertodos {
+    @Test func hoechstensDreiUndNurBeiDenDreiDesTages() {
+        var p = plan("a", "b", "c")
+        let a = p.todos[0].id
+        let added = ["1", " ", "2", "3", "4"].map { p.addStep($0, to: a) }
+        #expect(added == [true, false, true, true, false] && p.todos[0].steps.map(\.title) == ["1", "2", "3"])
+        #expect(p.openCount == 3 && !p.canAdd)
+        p.toggle(id: p.todos[1].id)
+        p.add("d")
+        let toDone = p.addStep("x", to: p.todos[1].id), toExtra = p.addStep("x", to: p.extras[0].id), toNone = p.addStep("x", to: "?")
+        #expect(!toDone && !toExtra && !toNone)
+    }
+
+    @Test func abhakenBearbeitenEntfernen() {
+        var p = plan("a", "b")
+        let a = p.todos[0].id
+        for t in ["1", "2", "3"] { p.addStep(t, to: a) }
+        let ids = p.todos[0].steps.map(\.id)
+        for id in ids { p.toggleStep(id: id) }
+        // Auch wenn alle drei fertig sind, hakst du das Todo selbst ab.
+        #expect(p.todos[0].steps.allSatisfy(\.done) && !p.todos[0].done)
+        p.toggleStep(id: ids[1])
+        let renamed = p.rename(id: ids[1], to: "zwei"), emptied = p.rename(id: ids[1], to: "  ")
+        #expect(renamed && !emptied && p.step(ids[1]) == Step(id: ids[1], title: "zwei"))
+        p.remove(id: ids[0])
+        #expect(p.todos.count == 2 && p.todos[0].steps.map(\.title) == ["zwei", "3"])
+        #expect(p.withoutSteps.todos.allSatisfy(\.steps.isEmpty) && p.todos[0].steps.count == 2)
+    }
+
+    @Test func dreieckAusDreiKleinen() {
+        var p = plan("a")
+        let a = p.todos[0].id
+        #expect(Slot.steps(of: p.todos[0]).isEmpty)
+        p.addStep("1", to: a)
+        p.addStep("2", to: a)
+        p.toggleStep(id: p.todos[0].steps[0].id)
+        #expect(Slot.steps(of: p.todos[0]) == [.done, .open, .free])
+        p.cycleMark(id: a)
+        #expect(Slot.steps(of: p.todos[0]) == [.done, .focus, .free])
+        p.toggle(id: a)
+        #expect(Slot.steps(of: p.todos[0]).isEmpty && p.todos[0].steps.count == 2)
+    }
+
+    @Test func stehenNurUnterGeoeffnetenTodos() {
+        var p = plan("a", "b", "c")
+        let (a, b) = (p.todos[0].id, p.todos[1].id)
+        p.addStep("1", to: a)
+        let step = ListItem.step(p.todos[0].steps[0], of: a), todos = p.todos.map(ListItem.todo)
+        #expect(ListItem.items(for: p, open: []) == todos)
+        #expect(ListItem.items(for: p, open: [a, b]) == [todos[0], step, .addStep(a), todos[1], todos[2]])
+        #expect(ListItem.items(for: p, open: [b], addsTo: b) == [todos[0], todos[1], .addStep(b), todos[2]])
+    }
+
+    @Test func alteUndNeueDateien() throws {
+        let old = #"{"day":"2026-12-23","todos":[{"id":"1","title":"a","done":false,"extra":false}]}"#
+        #expect(try JSONDecoder().decode(DayPlan.self, from: Data(old.utf8)).todos[0].steps.isEmpty)
+        var p = plan("a")
+        p.addStep("1", to: p.todos[0].id)
+        #expect(try JSONDecoder().decode(DayPlan.self, from: JSONEncoder().encode(p)) == p)
+    }
+}

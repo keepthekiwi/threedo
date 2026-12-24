@@ -535,6 +535,7 @@ final class IslandView: NSView {
             self.hold = 0
             // Beim nächsten Öffnen ist alles wieder zugeklappt.
             self.list.openSection = nil
+            self.list.openSteps = []
             self.list.setLower(false)
             self.badgeX = 0
             self.setShape(self.restRect)

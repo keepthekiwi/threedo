@@ -1,6 +1,10 @@
 /// Was in der Liste untereinander steht.
 public enum ListItem: Equatable, Sendable {
     case todo(Todo)
+    /// Untertodo, eingerückt unter seinem Todo.
+    case step(Step, of: String)
+    /// Zeile zum Hinzufügen eines Untertodos zu dem Todo mit dieser Kennung.
+    case addStep(String)
     /// Zeile zum Hinzufügen. Es gibt sie nur, wenn die Regel ein neues Todo erlaubt.
     case add
     /// Freier Platz, auf dem ein markiertes Projekt halb durchsichtig zu einem Todo einlädt.
@@ -86,6 +90,16 @@ public enum ListItem: Equatable, Sendable {
     /// Mehr Zusätze zeigt die Liste nicht auf einmal, damit sie auch an langen Tagen kurz bleibt.
     public static let visibleExtras = 5
 
+    /// Wie `items(for:suggestions:keepsAdd:)`, dazu die Untertodos der Todos in `open`. `addsTo`: Für dieses Todo wird gerade
+    /// ein Untertodo eingegeben. Sonst steht die Zeile dafür nur da, wo es schon welche gibt.
+    public static func items(for plan: DayPlan, suggestions: [Project] = [], keepsAdd: Bool = false, open: Set<String>, addsTo: String? = nil) -> [ListItem] {
+        items(for: plan, suggestions: suggestions, keepsAdd: keepsAdd).flatMap { item -> [ListItem] in
+            guard case .todo(let todo) = item, open.contains(todo.id) else { return [item] }
+            let adds = plan.canAddStep(to: todo.id) && (!todo.steps.isEmpty || addsTo == todo.id)
+            return [item] + todo.steps.map { .step($0, of: todo.id) } + (adds ? [.addStep(todo.id)] : [])
+        }
+    }
+
     /// `suggestions` stehen auf den freien Plätzen vor der Zeile zum Hinzufügen. `keepsAdd`: Diese Zeile bleibt in jedem Fall.
     public static func items(for plan: DayPlan, suggestions: [Project] = [], keepsAdd: Bool = false) -> [ListItem] {
         var items = plan.base.map(ListItem.todo)
@@ -140,6 +154,14 @@ public enum Slot: Equatable, Sendable {
             return false
         }
         return (done >= 3 ? [.trio] : []) + single.map { $0.done ? .done : $0.mark > 0 ? .focus : .open }
+    }
+
+    /// Die drei kleinen Dreiecke, aus denen sich ein offenes Todo mit Untertodos zusammensetzt. Ohne Untertodos oder
+    /// abgehakt ist es ein ganzes: dann leer.
+    public static func steps(of todo: Todo) -> [Slot] {
+        guard !todo.done, !todo.steps.isEmpty else { return [] }
+        let slots = todo.steps.prefix(DayPlan.limit).map { $0.done ? Slot.done : todo.mark > 0 ? .focus : .open }
+        return slots + Array(repeating: .free, count: DayPlan.limit - slots.count)
     }
 
     /// So viele kleine Dreiecke ist der Platz breit.

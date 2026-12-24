@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prüft alles, in etwa einer halben Minute: Regel-Tests, Bedienung, Sandbox, Speicher, Speicherlecks, Rechenzeit.
+# Prüft alles, in etwa zwei Minuten: Regel-Tests, Bedienung, Sandbox, Speicher, Speicherlecks, Rechenzeit.
 # Während der Bedienprüfung nimmt die Testfassung kurz die Tastatur an.
 set -u
 cd "$(dirname "$0")/.."
@@ -16,7 +16,7 @@ APP=build/ThreeDoTest.app
 BIN="$APP/Contents/MacOS/ThreeDoTest"
 
 "$BIN" --selbsttest --auch-verdeckt >build/bedienung.log 2>&1 & P=$!
-( sleep 60; kill "$P" 2>/dev/null ) & W=$!
+( sleep 100; kill "$P" 2>/dev/null ) & W=$!
 wait "$P"; ENDE=$?
 kill "$W" 2>/dev/null; wait "$W" 2>/dev/null
 cat build/bedienung.log

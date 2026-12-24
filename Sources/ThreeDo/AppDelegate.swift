@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         island.followNeighbor = prefs.followNeighbor
         // Beim Einschalten rücken früher markierte Projekte wieder nach oben.
         if prefs.markProjects, projects.groupMarked() { projectsChanged() } else { publishProjects() }
+        publishPlan()
         island.enabled = prefs.showIsland
         widget.enabled = prefs.showWidget
         triangles.enabled = prefs.showTriangles
@@ -135,6 +136,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
             if plan.todos.contains(where: { $0.id == id && $0.done }) { focus.didTick(at: Date()) }
             changed()
         } else { show(hint: L("Three are already open", "Es sind schon drei offen")) }
+    }
+
+    /// Ohne Blick auf den Kalender, wie `rename`: Über Mitternacht gehört der Text noch zum alten Tag.
+    func addStep(_ title: String, to id: String) {
+        if plan.addStep(title, to: id) { changed() }
+    }
+
+    func toggleStep(id: String) {
+        guard rollDay(), plan.toggleStep(id: id) else { return }
+        if plan.step(id)?.done == true { focus.didTick(at: Date()) }
+        changed()
     }
 
     func cycleMark(id: String) {
@@ -206,12 +218,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     }
 
     private func publish() {
-        island.plan = plan
-        widget.plan = plan
+        publishPlan()
         past.refresh()
         triangles.refresh()
         focus.planChanged(plan, at: Date())
         syncFocus()
+    }
+
+    private func publishPlan() {
+        let shown = Prefs.shared.showSteps ? plan : plan.withoutSteps
+        island.plan = shown
+        widget.plan = shown
     }
 
     /// Eine andere Frage für die leere Liste, in Insel und Widget dieselbe.
@@ -307,8 +324,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     private func roll(to today: String) -> Bool {
         guard plan.day != today else { return true }
         // Wer über Mitternacht einen Text bearbeitet, behält seine Änderung.
-        if let list = TodoListView.typing, case .existing(let id)? = list.editing, plan.todos.contains(where: { $0.id == id }) {
-            list.finishEditing(commit: true)
+        if let list = TodoListView.typing {
+            switch list.editing {
+            case .existing(let id)? where plan.todos.contains { $0.id == id } || plan.step(id) != nil: list.finishEditing(commit: true)
+            case .newStep?: list.finishEditing(commit: true)
+            default: break
+            }
         }
         let before = history
         var after = before

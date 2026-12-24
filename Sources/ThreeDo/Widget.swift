@@ -128,7 +128,7 @@ final class WidgetView: NSView {
         let line = NSRect(x: 16, y: 0, width: bounds.width - 32, height: 18)
         Draw.text("ThreeDo", in: line.offsetBy(dx: 0, dy: 13), font: Theme.font(12, .semibold), color: Theme.textSecondary)
         let todos = smallTodos
-        for (i, todo) in todos.enumerated() { Draw.todoMark(center: center(i), done: todo.done, mark: todo.mark, scale: 1.5) }
+        for (i, todo) in todos.enumerated() { Draw.todoMark(center: center(i), done: todo.done, mark: todo.mark, steps: Slot.steps(of: todo), scale: 1.5) }
         if !plan.nextIsExtra {
             for i in todos.count..<max(todos.count, DayPlan.limit) {
                 Draw.ring(center: center(i), diameter: 21.75, lineWidth: 2.25, color: NSColor(white: 1, alpha: 0.12))
@@ -158,7 +158,10 @@ final class WidgetView: NSView {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeLower), object: nil)
     }
 
-    override func mouseExited(with event: NSEvent) { closeLowerUnlessInside() }
+    override func mouseExited(with event: NSEvent) {
+        closeLowerUnlessInside()
+        list.leaveSteps()
+    }
 
     private func closeLowerUnlessInside() {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeLower), object: nil)

@@ -9,6 +9,10 @@ protocol TodoActions: AnyObject {
     func cycleMark(id: String)
     /// `project`: Kennung des markierten Projekts, für das es entsteht.
     func add(_ title: String, project: String?)
+    /// Neues Untertodo zu dem Todo mit dieser Kennung.
+    func addStep(_ title: String, to id: String)
+    func toggleStep(id: String)
+    /// Todo, Untertodo oder Projekt, ebenso beim Entfernen.
     func rename(id: String, to title: String)
     func remove(id: String)
     func move(id: String, onto target: String)
@@ -39,7 +43,9 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         /// Ein neues Todo für das markierte Projekt mit dieser Kennung.
         case suggestion(String)
         case newProject
-        /// Ein Todo oder ein Projekt.
+        /// Ein neues Untertodo zu dem Todo mit dieser Kennung.
+        case newStep(String)
+        /// Ein Todo, ein Untertodo oder ein Projekt.
         case existing(String)
     }
 
@@ -68,22 +74,129 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private func dropLostEditing() {
         switch editing {
         case .existing(let id)? where title(of: id) == nil: finishEditing(commit: false)
-        case .suggestion? where !items.contains(where: isEdited): finishEditing(commit: false)
+        case .suggestion? where !items.contains(where: isEdited), .newStep? where !items.contains(where: isEdited): finishEditing(commit: false)
         default: break
         }
     }
 
-    /// Bringt die Zeilen auf den Stand, Projekte gleiten dabei von ihrem alten an ihren neuen Platz.
-    private func syncGliding() {
+    /// Bringt die Zeilen auf den Stand, Projekte gleiten dabei von ihrem alten an ihren neuen Platz. `all`: alle Zeilen,
+    /// und neue Untertodos blenden ein.
+    private func syncGliding(all: Bool = false) {
+        func key(_ item: ListItem?) -> String? {
+            switch item {
+            case .project(let project, _)?: project.id
+            case let item? where all: entry(item)?.id ?? Self.fixedKey(item)
+            default: nil
+            }
+        }
         var before: [String: NSRect] = [:]
-        for v in views { if case .project(let project, _)? = v.item { before[project.id] = v.frame } }
+        for v in views { if let key = key(v.item) { before[key] = v.frame } }
+        let panel = topPanel.isHidden ? nil : topPanel.frame
         sync()
-        for v in views {
-            guard case .project(let project, _)? = v.item, let old = before[project.id], old != v.frame else { continue }
+        func glide(_ v: NSView, from old: NSRect) {
+            guard old != v.frame else { return }
             let place = v.frame
             v.frame = old
             v.glide(to: place, duration: 0.3)
         }
+        var new: [NSView] = []
+        for v in views {
+            if let old = key(v.item).flatMap({ before[$0] }) { glide(v, from: old) } else if all, isStep(v.item) { new.append(v) }
+        }
+        if all, let panel, !topPanel.isHidden { glide(topPanel, from: panel) }
+        if !new.isEmpty { fade(new, to: 1) }
+    }
+
+    /// Zeilen ohne eigene Kennung, die es höchstens einmal gibt.
+    private static func fixedKey(_ item: ListItem) -> String? {
+        switch item {
+        case .add: "neu"
+        case .suggestion(let project): "vorschlag \(project.id)"
+        case .addStep(let id): "schritt \(id)"
+        case .heading(let text): "titel \(text)"
+        case .peek: "pfeil"
+        case .section(let section, _, _): "teil \(section)"
+        case .addProject: "projekt"
+        case .all: "alle"
+        case .past(let past): past.todo.id
+        case .week(let text): "woche \(text)"
+        case .todo, .step, .project, .free, .line, .more: nil
+        }
+    }
+
+    // MARK: Untertodos
+
+    /// Todos, deren Untertodos gerade zu sehen sind. Das gilt nur für diese Liste und wird nicht gespeichert.
+    var openSteps: Set<String> = [] {
+        didSet { if openSteps != oldValue, !changesSteps { sync() } }
+    }
+    private var changesSteps = false
+    /// Das Todo, auf dessen Bereich die Maus steht: seine Zeile oder die seiner Untertodos.
+    private var hoveredTodo: String?
+
+    private func isStep(_ item: ListItem?) -> Bool {
+        switch item {
+        case .step?, .addStep?: true
+        default: false
+        }
+    }
+
+    private func owner(_ item: ListItem) -> String? {
+        switch item {
+        case .todo(let todo): todo.id
+        case .step(_, let id), .addStep(let id): id
+        default: nil
+        }
+    }
+
+    /// Steht die Maus einen Moment auf einem Todo, erscheinen seine Untertodos.
+    private func trackSteps() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeSteps), object: nil)
+        let items = items
+        let now = pointer.flatMap { p in rects().firstIndex { $0.minY <= p.y && p.y < $0.maxY } }.flatMap { owner(items[$0]) }
+        guard now != hoveredTodo else { return }
+        hoveredTodo = now
+        cancelStepsOpening()
+        if now != nil { perform(#selector(openHoveredSteps), with: nil, afterDelay: 0.2) }
+    }
+
+    private func cancelStepsOpening() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(openHoveredSteps), object: nil)
+    }
+
+    /// Alles darunter geht zu. Was darüber offen ist, bleibt, bis die Maus die Liste verlässt: Sonst rückte das Todo
+    /// unter der Maus weg, und der nächste Klick träfe ein anderes.
+    @objc private func openHoveredSteps() {
+        guard let id = hoveredTodo, editing == nil, drag == nil, pressed == nil else { return }
+        let above = plan.base.map(\.id).prefix { $0 != id }
+        show(steps: openSteps.intersection(above).union(plan.todos.contains { $0.id == id && !$0.steps.isEmpty } ? [id] : []))
+    }
+
+    private func show(steps: Set<String>) {
+        guard steps != openSteps else { return }
+        changesSteps = true
+        openSteps = steps
+        changesSteps = false
+        hovered = nil
+        syncGliding(all: true)
+        hovered = pointer.flatMap(index).flatMap { isEdited(items[$0]) ? nil : $0 }
+        heightChanged(shrink: true)
+    }
+
+    /// Die Maus hat die Liste verlassen, oder die Eingabe ist zu Ende.
+    func leaveSteps() {
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeSteps), object: nil)
+        if !openSteps.isEmpty { perform(#selector(closeSteps), with: nil, afterDelay: 0.4) }
+    }
+
+    @objc private func closeSteps() {
+        guard editing == nil, drag == nil else { return }
+        // In der Liste oder darunter, etwa bei den Knöpfen, bleibt alles stehen. Sonst rückte es unter der Maus weg.
+        if let window, NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber,
+           convert(window.mouseLocationOutsideOfEventStream, from: nil).y >= 0 { return }
+        pointer = nil
+        hoveredTodo = nil
+        show(steps: [])
     }
 
     /// Offen gebliebene Todos vergangener Tage.
@@ -275,12 +388,18 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private var hovered: Int? {
         didSet { if hovered != oldValue { for (i, v) in views.enumerated() { v.hovered = hovered == i }; syncClose() } }
     }
+    /// Die Maus steht in der überfahrenen Zeile auf dem Dreieck für das erste Untertodo.
+    private var stepHot = false {
+        didSet { if stepHot != oldValue { syncClose() } }
+    }
     /// Die Maus steht in der überfahrenen Zeile auf dem (x).
     private var closeHot = false {
         didSet { if closeHot != oldValue { syncClose() } }
     }
     private var pressed: ListItem?
     private var pressPoint = NSPoint.zero
+    /// Dieselbe Stelle in der Liste. Anders als im Fenster gilt sie auch noch, wenn das Fenster dabei höher wird.
+    private var pressStart = NSPoint.zero
     /// Gedrückt wurde auf der Liste selbst. Das Textfeld reicht sein Loslassen und Ziehen hierher weiter, das ist kein Klick auf die Liste.
     private var pressedHere = false
     private var tracking: NSTrackingArea?
@@ -310,17 +429,21 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             + ListItem.items(for: past, today: plan.day, open: openSection == .past, offset: offset)
     }
     /// Der obere Teil ohne die aufklappbaren.
-    var todoItems: [ListItem] { ListItem.items(for: plan, suggestions: projects.suggestions(for: plan), keepsAdd: editing == .new) }
+    var todoItems: [ListItem] { ListItem.items(for: plan, suggestions: projects.suggestions(for: plan), keepsAdd: editing == .new, open: openSteps, addsTo: stepsTarget) }
+    private var stepsTarget: String? { if case .newStep(let id)? = editing { id } else { nil } }
 
     private func title(of id: String) -> String? {
-        plan.todos.first { $0.id == id }?.title ?? projects.items.first { $0.id == id }?.title
+        plan.todos.first { $0.id == id }?.title ?? plan.step(id)?.title ?? projects.items.first { $0.id == id }?.title
     }
 
+    /// Untertodos lassen sich nicht ziehen.
+    private static let fixedGroup = -1
     /// Kennung und Text einer Zeile, die sich bearbeiten, ziehen und löschen lässt.
     private func entry(_ item: ListItem) -> (id: String, title: String, group: Int)? {
         switch item {
         case .todo(let todo): (todo.id, todo.title, todo.extra ? 1 : 0)
         case .project(let project, _): (project.id, project.title, project.marked ? 3 : 2)
+        case .step(let step, _): (step.id, step.title, Self.fixedGroup)
         default: nil
         }
     }
@@ -349,6 +472,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         case .more: 18
         case .line: 9
         case .peek: 16
+        case .step, .addStep: 26
         case .todo, .add, .suggestion, .free: rowHeight
         }
     }
@@ -362,7 +486,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         var rects = items.map { item in
             let h = height(of: item)
             defer { y += h + Self.gap }
-            return NSRect(x: 0, y: y, width: bounds.width, height: h)
+            let inset = isStep(item) ? ItemView.stepInset : 0
+            return NSRect(x: inset, y: y, width: bounds.width - inset, height: h)
         }
         if openSection == nil, showsLower, let last = rects.indices.last { rects[last].size.width -= cornerRoom }
         return rects
@@ -409,7 +534,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             v.item = items[i]
             v.lifted = false
             v.editing = isEdited(items[i])
-            if v.editing { field?.frame = fieldFrame(rects[i]) }
+            if v.editing { field?.frame = fieldFrame(rects[i], items[i]) }
         }
         syncToolTips(items, rects)
     }
@@ -423,11 +548,11 @@ final class TodoListView: NSView, NSTextFieldDelegate {
 
     /// Gekürzte Texte zeigt macOS beim Verweilen ganz. Besitzer ist die Ansicht selbst, denn macOS hält ihn nicht fest.
     private func syncToolTips(_ items: [ListItem], _ rects: [NSRect]) {
-        let font = Theme.font(13, .medium)
         var state: [String] = [], areas: [NSRect] = []
         for (item, rect) in zip(items, rects) {
-            guard let title = text(of: item), Draw.width(title, font: font) > rect.width - ItemView.titleX - 12 - extraWidth(item) else { continue }
-            state.append("\(rect)\(title)")
+            let title = text(of: item).flatMap { Draw.width($0, font: ItemView.font(item)) > rect.width - ItemView.titleX(item) - 12 - extraWidth(item) ? $0 : nil }
+            guard title != nil || ItemView.offersStep(item) else { continue }
+            state.append("\(rect)\(title ?? "")")
             areas.append(rect)
         }
         guard state != toolTipState else { return }
@@ -441,6 +566,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         case (.new?, .add): true
         case (.suggestion(let id)?, .suggestion(let project)): project.id == id
         case (.newProject?, .addProject): true
+        case (.newStep(let id)?, .addStep(let owner)): id == owner
         case (.existing(let id)?, _): entry(item)?.id == id
         default: false
         }
@@ -454,23 +580,28 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private func isClickable(_ i: Int, in items: [ListItem]) -> Bool {
         guard items.indices.contains(i) else { return false }
         return switch items[i] {
-        case .todo, .add, .suggestion, .section, .project, .addProject, .past, .all, .peek: true
+        case .todo, .add, .suggestion, .section, .project, .addProject, .past, .all, .peek, .step, .addStep: true
         case .free, .heading, .week, .more, .line: false
         }
     }
 
     private func isOnClose(_ p: NSPoint) -> Bool { p.x >= bounds.width - ItemView.closeWidth }
 
+    private func isOnStep(_ p: NSPoint) -> Bool { !isOnClose(p) && p.x >= bounds.width - ItemView.closeWidth - ItemView.stepWidth }
+
     private func syncClose() {
-        for (i, v) in views.enumerated() { v.closeHot = closeHot && hovered == i }
+        for (i, v) in views.enumerated() {
+            v.closeHot = closeHot && hovered == i
+            v.stepHot = stepHot && hovered == i
+        }
     }
 
     // MARK: Eingabe
 
-    private func fieldFrame(_ row: NSRect) -> NSRect {
-        let h = Draw.lineHeight(Theme.font(13, .medium)) + 2
+    private func fieldFrame(_ row: NSRect, _ item: ListItem) -> NSRect {
+        let h = Draw.lineHeight(ItemView.font(item)) + 2, titleX = ItemView.titleX(item)
         // Das Feld rückt seinen Text selbst um zwei Punkte ein.
-        return NSRect(x: ItemView.titleX - 2, y: row.midY - h / 2, width: row.width - ItemView.titleX - 8, height: h)
+        return NSRect(x: row.minX + titleX - 2, y: row.midY - h / 2, width: row.width - titleX - 8, height: h)
     }
 
     /// Es steht angefangener Text im Feld, den ein Schließen mitten im Satz abschneiden würde.
@@ -516,15 +647,19 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         case .existing(let id):
             guard let title = title(of: id) else { return }
             text = title
+        case .newStep(let id):
+            guard plan.canAddStep(to: id), Prefs.shared.showSteps else { return }
+            hint = L("Which small step?", "Welcher kleine Schritt?")
         case .newProject:
             offset = lastOffset
             hint = L("What comes next?", "Was kommt als Nächstes?")
         }
+        let isSmall = if case .existing(let id) = target { plan.step(id) != nil } else if case .newStep = target { true } else { false }
         let field = NSTextField(string: text)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = Theme.font(13, .medium)
+        field.font = isSmall ? Theme.font(12) : Theme.font(13, .medium)
         field.textColor = Theme.textPrimary
         field.placeholderString = hint
         (field.cell as? NSTextFieldCell)?.lineBreakMode = .byTruncatingTail
@@ -539,7 +674,13 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         if showsQuestion { keepsQuestion = true }
         hovered = nil
         addSubview(field)
-        sync()
+        if case .newStep(let id) = target {
+            changesSteps = true
+            openSteps.insert(id)
+            changesSteps = false
+            syncGliding(all: true)
+            heightChanged()
+        } else { sync() }
         onEditing?(true)
         window.acceptsTyping = true
         window.makeKey()
@@ -565,11 +706,17 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             case .new: actions?.add(text, project: nil)
             case .suggestion(let id): actions?.add(text, project: id)
             case .newProject: actions?.addProject(text)
+            case .newStep(let id): actions?.addStep(text, to: id)
             case .existing(let id): actions?.rename(id: id, to: text)
             }
         }
         if !continues { dropQuestion() }
-        sync()
+        // Ohne Eingabe verschwindet die Zeile für das erste Untertodo wieder.
+        if case .newStep = target, !continues {
+            syncGliding(all: true)
+            heightChanged(shrink: true)
+        } else { sync() }
+        if !continues { leaveSteps() }
         onEditing?(false)
         if !keepKeyboard { releaseKeyboard() }
     }
@@ -586,11 +733,13 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     /// Return: übernehmen. Sind die drei des Tages noch nicht voll, geht es gleich mit dem nächsten weiter.
     func submit() {
         let wasSuggestion = if case .suggestion? = editing { true } else { false }
-        let wasNew = editing == .new || wasSuggestion, wasProject = editing == .newProject
+        let wasNew = editing == .new || wasSuggestion, wasProject = editing == .newProject, owner = stepsTarget
         let empty = DayPlan.clean(field?.stringValue ?? "") == nil
-        finishEditing(commit: true, keepKeyboard: true, continues: wasNew && !empty)
+        finishEditing(commit: true, keepKeyboard: true, continues: (wasNew || owner != nil) && !empty)
         if wasNew, !empty, plan.canAdd, !plan.nextIsExtra { beginEditing(nextTarget(afterSuggestion: wasSuggestion)) } else { dropQuestion() }
         if wasProject, !empty { beginEditing(.newProject) }
+        // Auch bei Untertodos geht es weiter, bis es drei sind.
+        if let owner, !empty { if plan.canAddStep(to: owner) { beginEditing(.newStep(owner)) } else { leaveSteps() } }
         releaseKeyboard()
     }
 
@@ -640,8 +789,10 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         let p = convert(event.locationInWindow, from: nil)
         hovered = index(at: p).flatMap { isEdited(items[$0]) ? nil : $0 }
         closeHot = isOnClose(p)
+        stepHot = isOnStep(p)
         pointer = p
         trackSection()
+        trackSteps()
         wantLower(p.y >= lowerTop)
     }
 
@@ -651,6 +802,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         if !mouseIsOver {
             pointer = nil
             trackSection()
+            trackSteps()
+            leaveSteps()
         }
         wantLower(false)
     }
@@ -659,21 +812,26 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     // damit sich das Widget auch dort verschieben lässt.
     override func mouseDown(with event: NSEvent) {
         cancelHoverOpen()
+        cancelStepsOpening()
         if isOnText(event) { return select(at: event) }
         pressedHere = true
         pressPoint = event.locationInWindow
+        pressStart = convert(pressPoint, from: nil)
         pressed = Date() < ignoresClicksUntil ? nil : index(at: convert(pressPoint, from: nil)).map { items[$0] }
         drag = nil
-        pressedTodo = pressed.flatMap { entry($0)?.id }
+        pressedTodo = pressed.flatMap { entry($0) }.flatMap { $0.group == Self.fixedGroup ? nil : $0.id }
         superview?.mouseDown(with: event)
     }
 
     /// Das Textfeld ist flacher als seine Zeile. Auch knapp über und unter dem Text gilt ein Klick dem Text.
     private func isOnText(_ event: NSEvent) -> Bool {
         let p = convert(event.locationInWindow, from: nil)
-        guard p.x >= ItemView.titleX, let i = index(at: p) else { return false }
-        return isEdited(items[i])
+        guard let i = index(at: p) else { return false }
+        return isEdited(items[i]) && !isOnMark(p, i)
     }
+
+    /// Links vom Text, beim Kreis oder Dreieck.
+    private func isOnMark(_ p: NSPoint, _ i: Int) -> Bool { p.x < rects()[i].minX + ItemView.titleX(items[i]) }
 
     /// Klick auf den Text in der Eingabe: einmal setzt den Cursor, zweimal markiert das Wort, dreimal alles.
     private func select(at event: NSEvent) {
@@ -694,13 +852,13 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     override func mouseDragged(with event: NSEvent) {
         guard pressedHere else { return }
         if let id = pressedTodo {
-            let from = convert(pressPoint, from: nil), now = convert(event.locationInWindow, from: nil)
+            let now = convert(event.locationInWindow, from: nil)
             if drag == nil {
-                guard hypot(now.x - from.x, now.y - from.y) >= 4 else { return }
+                guard hypot(now.x - pressStart.x, now.y - pressStart.y) >= 4 else { return }
                 pressed = nil
                 beginDrag(id)
             }
-            continueDrag(offset: now.y - from.y)
+            continueDrag(offset: now.y - pressStart.y)
             return
         }
         // Beim Verschieben des Fensters bleibt die Maus im Fenster an derselben Stelle. Danach gilt das Loslassen nicht als Klick.
@@ -729,7 +887,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         guard let target else { return finishEditing(commit: true) }
         // In der bearbeiteten Zeile beendet nur der Kreis die Eingabe. Der zweite Klick eines Doppelklicks, der sie gerade geöffnet hat, nicht.
         if isEdited(target) {
-            if event.clickCount < 2, convert(pressPoint, from: nil).x < ItemView.titleX { finishEditing(commit: true) }
+            if event.clickCount < 2, let i = items.firstIndex(of: target), isOnMark(convert(pressPoint, from: nil), i) { finishEditing(commit: true) }
             return
         }
         // Rückt zwischen Drücken und Loslassen eine andere Zeile unter die Maus, gilt der Klick nicht.
@@ -745,21 +903,33 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         }
         // Links der Kreis hakt ab, rechts das (x) löscht, der Rest der Zeile öffnet den Text. Maßgeblich ist, wo gedrückt wurde.
         let start = convert(pressPoint, from: nil)
-        let onMark = start.x < ItemView.titleX
+        let onMark = isOnMark(start, i)
         switch target {
         case .todo(let todo) where isOnClose(start):
             // Nach dem Löschen rückt das nächste Todo unter die Maus. Ein Doppelklick darf es nicht mitlöschen.
             guard event.clickCount < 2, isOnClose(convert(event.locationInWindow, from: nil)) else { return }
             finishEditing(commit: true)
             actions?.remove(id: todo.id)
+        case .todo(let todo) where isOnStep(start) && ItemView.offersStep(target):
+            beginEditing(.newStep(todo.id))
+        case .step(let step, _) where isOnClose(start):
+            guard event.clickCount < 2, isOnClose(convert(event.locationInWindow, from: nil)) else { return }
+            finishEditing(commit: true)
+            actions?.remove(id: step.id)
+        case .step(let step, _) where onMark:
+            finishEditing(commit: true)
+            actions?.toggleStep(id: step.id)
+        case .step(let step, _): beginEditing(.existing(step.id))
+        case .addStep(let id): beginEditing(.newStep(id))
         case .todo(let todo) where onMark:
             finishEditing(commit: true)
             Celebration.stop(in: self)
             actions?.toggle(id: todo.id)
             if !todo.done, plan.todos.contains(where: { $0.id == todo.id && $0.done }) {
-                let row = rects()[i]
+                // Mit dem Ende der Eingabe oder dem Haken kann eine Zeile für Untertodos verschwunden sein.
+                let items = items, all = rects(), main = zip(items, all).filter { if case .todo(let t) = $0.0 { !t.extra } else { false } }.map(\.1)
+                guard let row = zip(items, all).first(where: { entry($0.0)?.id == todo.id })?.1 else { return }
                 // Das Finale nutzt auch den Platz der Zusätze, mehr aber nicht.
-                let all = rects(), main = all.prefix(DayPlan.limit)
                 Celebration.play(for: todo.id, in: plan, view: self, mark: CGPoint(x: row.minX + 18, y: row.midY), row: row,
                                  marks: main.map { CGPoint(x: $0.minX + 18, y: $0.midY) }, area: all.prefix(min(todoItems.count, DayPlan.limit + 2)).reduce(NSRect.null) { $0.union($1) })
             }
@@ -813,8 +983,13 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     // MARK: Umsortieren
 
     private func beginDrag(_ id: String) {
+        func top() -> CGFloat? { zip(self.items, rects()).first { entry($0.0)?.id == id }?.1.minY }
+        let before = top()
         // Das Fenster darf sich nicht abmelden, solange die Maustaste gedrückt ist. Die Tastatur geht beim Loslassen zurück.
         finishEditing(commit: true, keepKeyboard: true)
+        // Beim Sortieren stehen nur die Todos da. Die gezogene Zeile bleibt dabei unter der Maus, das Fenster wird erst danach kleiner.
+        openSteps = []
+        if let before, let after = top() { pressStart.y += after - before }
         let items = items
         guard let i = items.firstIndex(where: { entry($0)?.id == id }) else { return }
         let group = items.indices.filter { entry(items[$0])?.group == entry(items[i])?.group }
@@ -847,6 +1022,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private func cancelDrag() {
         drag = nil
         sync()
+        heightChanged()
         releaseKeyboard()
         onDragEnd?()
     }
@@ -867,6 +1043,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         let slot = view.frame
         view.frame = from
         view.glide(to: slot)
+        heightChanged()
         releaseKeyboard()
         onDragEnd?()
     }
@@ -930,7 +1107,11 @@ final class TodoListView: NSView, NSTextFieldDelegate {
 
 extension TodoListView: NSViewToolTipOwner {
     func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
-        index(at: point).flatMap { text(of: items[$0]) } ?? ""
+        guard let i = index(at: point) else { return "" }
+        if isOnStep(point), ItemView.offersStep(items[i]) { return L("Add a sub-to-do", "Untertodo hinzufügen") }
+        // Die Fläche gehört auch zum Dreieck: Ein Text, der ganz zu lesen ist, braucht keinen Hinweis.
+        let text = text(of: items[i]) ?? ""
+        return Draw.width(text, font: ItemView.font(items[i])) > rects()[i].width - ItemView.titleX(items[i]) - 12 - extraWidth(items[i]) ? text : ""
     }
 }
 

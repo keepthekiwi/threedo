@@ -209,6 +209,8 @@ extension AppDelegate {
         guard let view = island.viewForTesting, let tile = widget.viewForTesting else { print("FEHLER Insel oder Widget fehlt"); exit(1) }
         // Die übrigen Prüfungen brauchen den unteren Teil sofort, das Erscheinen hat eine eigene.
         IslandView.showsLowerForTesting = true
+        // Untertodos haben eine eigene Prüfung. Bei den übrigen steht die Maus oft auf Todos, ohne dass sich etwas ändern soll.
+        Prefs.shared.showSteps = false
         view.list.hidesLower = false
         tile.list.hidesLower = false
         widget.animated = false
@@ -645,6 +647,96 @@ extension AppDelegate {
         view.staysOpen = false
         view.collapseNow()
         _ = reached { !view.windowExpanded }
+        // Untertodos: anlegen, abhaken, bearbeiten, löschen. Zu sehen sind sie nur, solange die Maus da ist.
+        Prefs.shared.showSteps = true
+        settings.onChange?()
+        for (name, list) in [("Insel", view.list), ("Widget", tile.list)] {
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            view.staysOpen = true
+            if name == "Insel" { view.expandNow() }
+            func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { list.convert(NSPoint(x: x, y: y), to: nil) }
+            func move(_ i: Int) {
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: at(60, list.rects()[i].midY), modifierFlags: [], timestamp: 0,
+                                              windowNumber: list.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { list.mouseMoved(with: e) }
+            }
+            func steps() -> [String] { list.shownForTesting.compactMap { if case .step(let s, _) = $0 { s.title } else { nil } } }
+            func height() -> CGFloat { list.window?.frame.height ?? 0 }
+            func leave() {
+                if let e = NSEvent.enterExitEvent(with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: list.window?.windowNumber ?? 0,
+                                                  context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) { list.mouseExited(with: e) }
+            }
+            let low = height(), ids = plan.todos.map(\.id)
+            move(1)
+            wait(0.3)
+            let quiet = list.openSteps.isEmpty && height() == low
+            // Das Dreieck links neben dem (x).
+            click(list, at(list.bounds.width - ItemView.closeWidth - 10, list.rects()[1].midY))
+            let asks = list.editing == .newStep(ids[1])
+            list.submit()
+            // Im Widget gleich, in der Insel am Ende der Bewegung.
+            let empty = plan.todos[1].steps.isEmpty && list.editing == nil && list.todoItems.count == 3 && (name == "Insel" || height() == low) && reached { height() == low }
+            check(quiet && asks && empty, "\(name): Das Dreieck in der Zeile legt ein Untertodo an, leer verschwindet die Zeile wieder \([quiet, asks, empty])")
+            click(list, at(list.bounds.width - ItemView.closeWidth - 10, list.rects()[1].midY))
+            let hidden = hiddenCount(list)
+            for t in ["b1", "b2", "b3"] { type(list, t); list.submit() }
+            check(plan.todos[1].steps.map(\.title) == ["b1", "b2", "b3"] && list.editing == nil && steps() == ["b1", "b2", "b3"] && plan.todos.count == 3
+                  && hiddenCount(list) == hidden + 1 && list.settledForTesting && Slot.steps(of: plan.todos[1]) == [.open, .open, .open],
+                  "\(name): Drei Untertodos nacheinander mit Return, danach ist Schluss")
+            clickMark(list, 3)
+            clickRow(list, 4)
+            let edits = list.editing == .existing(plan.todos[1].steps[2].id) || list.editing == .existing(plan.todos[1].steps[1].id)
+            type(list, "!")
+            list.finishEditing(commit: true)
+            check(edits && plan.todos[1].steps.map(\.done) == [false, true, false] && plan.todos[1].steps[2].title == "b3!" && !plan.todos[1].done && plan.openCount == 3,
+                  "\(name): Untertodos abhaken und bearbeiten, das Todo darüber bleibt offen")
+            clickClose(list, 2, count: 2)
+            let safe = plan.todos[1].steps.count == 3
+            clickClose(list, 2)
+            check(safe && plan.todos[1].steps.map(\.title) == ["b2", "b3!"] && plan.todos.count == 3 && list.items.contains(.addStep(ids[1])),
+                  "\(name): Das (x) löscht nur das Untertodo, danach ist wieder Platz")
+            leave()
+            let gone = reached { list.openSteps.isEmpty && steps().isEmpty && height() == low }
+            move(1)
+            let back = reached { steps() == ["b2", "b3!"] && height() == low + 3 * 28 }
+            check(gone && back, "\(name): Untertodos gehen mit der Maus und kommen mit ihr wieder \([gone, back])")
+            addStep("c1", to: ids[2])
+            // Zeilen: a, b, b2, b3, neu, c.
+            let place = list.rects()[5]
+            move(5)
+            let below = reached { list.openSteps == [ids[1], ids[2]] } && list.rects()[5] == place
+            move(0)
+            let above = reached { list.openSteps.isEmpty && height() == low }
+            check(below && above, "\(name): Das Todo unter der Maus rückt nicht weg, wenn darüber Untertodos offen sind \([below, above])")
+            move(1)
+            _ = reached { list.openSteps == [ids[1]] }
+            dragRow(list, 5, 0)
+            check(plan.todos.map(\.title) == ["c", "a", "b"] && list.openSteps.isEmpty && list.settledForTesting && plan.todos[2].steps.count == 2 && reached { height() == low },
+                  "\(name): Beim Sortieren nimmt ein Todo seine Untertodos mit")
+            list.beginEditing(.newStep(ids[1]))
+            type(list, "halb")
+            leave()
+            wait(0.6)
+            let keeps = list.editing == .newStep(ids[1])
+            list.finishEditing(commit: true)
+            check(keeps && plan.todos[2].steps.map(\.title) == ["b2", "b3!", "halb"] && reached { list.openSteps.isEmpty }, "\(name): Eine Eingabe hält die Untertodos offen, danach gehen sie zu")
+            move(2)
+            _ = reached { !list.openSteps.isEmpty }
+            Prefs.shared.showSteps = false
+            settings.onChange?()
+            let off = steps().isEmpty && list.plan.todos.allSatisfy(\.steps.isEmpty) && plan.todos[2].steps.count == 3 && list.settledForTesting
+            Prefs.shared.showSteps = true
+            settings.onChange?()
+            check(off && list.plan == plan, "\(name): Ausgeschaltet verschwinden Untertodos und bleiben gespeichert")
+            clickMark(list, 2)
+            check(plan.todos[2].done && !list.items.contains(.addStep(ids[1])) && Slot.steps(of: plan.todos[2]).isEmpty, "\(name): Ein abgehaktes Todo ist wieder ein ganzes Dreieck")
+            leave()
+            _ = reached { list.openSteps.isEmpty }
+        }
+        Prefs.shared.showSteps = false
+        settings.onChange?()
+        view.staysOpen = false
+        view.collapseNow()
+        _ = reached { !view.windowExpanded }
         // Im Widget erscheint der untere Teil wie in der Insel erst mit der Maus. Ist die Maus ganz weg, klappt dort auch Aufgeklapptes zu, wie beim Schließen der Insel.
         do {
             replaceForTesting(Self.plan(["a", "b", "c"]))
@@ -1011,6 +1103,7 @@ extension AppDelegate {
         Prefs.shared.trianglesPeriod = periodBefore
         triangles.enabled = false
         check(triangles.view == nil, "Dreiecke-Widget: lässt sich ausschalten")
+        Prefs.shared.showSteps = true
         print(failed ? "ENDE MIT FEHLERN" : "ENDE OHNE FEHLER")
         exit(failed ? 1 : 0)
     }
@@ -1056,6 +1149,45 @@ extension AppDelegate {
             picture("\(name)-widget", tile)
             tile.wide = false
             picture("\(name)-klein", tile)
+        }
+        do {
+            Prefs.shared.showSteps = true
+            var p = Self.plan(titles, done: [2])
+            for t in [L("Collect the numbers", "Zahlen sammeln"), L("Write the text", "Text schreiben"), L("Have Tom read it", "Tom lesen lassen")] { p.addStep(t, to: p.todos[0].id) }
+            p.toggleStep(id: p.todos[0].steps[0].id)
+            p.addStep(L("Find the login", "Zugang suchen"), to: p.todos[1].id)
+            for marks in 0..<3 {
+                if marks > 0 { p.cycleMark(id: p.todos[0].id) }
+                replaceForTesting(p)
+                view.collapseNow()
+                picture("schritte\(marks)-ruhe", view)
+                view.expandNow()
+                picture("schritte\(marks)-insel", view)
+                tile.wide = false
+                picture("schritte\(marks)-klein", tile)
+            }
+            view.list.openSteps = [p.todos[0].id]
+            view.list.onHeight?(true)
+            view.list.hoverForTesting(1)
+            picture("schritte-auf", view)
+            view.list.openSteps = [p.todos[1].id]
+            view.list.onHeight?(true)
+            view.list.hoverForTesting(1)
+            picture("schritte-auf2", view)
+            tile.wide = true
+            tile.list.openSteps = [p.todos[1].id]
+            tile.list.onHeight?(true)
+            picture("schritte-widget", tile)
+            tile.list.openSteps = []
+            view.list.openSteps = []
+            replaceForTesting(Self.plan(titles))
+            view.list.hoverForTesting(1)
+            picture("schritte-knopf", view)
+            view.list.beginEditing(.newStep(plan.todos[1].id))
+            picture("schritte-eingabe", view)
+            view.list.finishEditing(commit: false)
+            view.list.openSteps = []
+            view.list.hoverForTesting(nil)
         }
         for (name, state) in [("voll", Self.plan(titles)), ("zusatz", Self.plan(titles, done: [0], then: [Self.dentist]))] {
             replaceForTesting(state)

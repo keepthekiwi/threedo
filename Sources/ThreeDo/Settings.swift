@@ -118,7 +118,7 @@ final class QuestionListView: NSView, NSViewToolTipOwner {
 
 @MainActor
 final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
-    private enum Option: Int { case island = 1, widget, follow, login, focus, triangles, projects }
+    private enum Option: Int { case island = 1, widget, follow, login, focus, triangles, projects, steps }
 
     private var panel: SettingsPanel?
     private var switches: [Option: NSSwitch] = [:]
@@ -211,6 +211,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         }
         row(L("Desktop widget", "Desktop-Widget"), sub: L("Your to-dos on the desktop", "Deine Todos auf dem Schreibtisch"), .widget)
         row(L("Triangles widget", "Dreiecke-Widget"), sub: L("Your week, month or year at a glance", "Woche, Monat oder Jahr auf einen Blick"), .triangles)
+        row(L("Sub-to-dos", "Untertodos"), sub: L("Up to three small steps for each of the three", "Bis zu drei kleine Schritte für jedes der drei"), .steps)
         divider()
         group(L("Focus", "Fokus"))
         let demo = FocusDemo(frame: NSRect(x: x + 16, y: y + 2, width: Self.column - 32, height: FocusDemo.height))
@@ -357,6 +358,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         switches[.triangles]?.state = prefs.showTriangles ? .on : .off
         switches[.follow]?.state = prefs.followNeighbor ? .on : .off
         switches[.projects]?.state = prefs.markProjects ? .on : .off
+        switches[.steps]?.state = prefs.showSteps ? .on : .off
         switches[.focus]?.state = prefs.focusOn ? .on : .off
         let times = [prefs.focusFirst, prefs.focusAgain].flatMap { [$0.lowerBound, $0.upperBound] }
         for (field, value) in zip(minutes, times) {
@@ -385,6 +387,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             prefs.followNeighbor = on
         case .projects:
             prefs.markProjects = on
+        case .steps:
+            prefs.showSteps = on
         case .focus:
             prefs.focusOn = on
             onFocusChange?()

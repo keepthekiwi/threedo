@@ -1,5 +1,18 @@
 import Foundation
 
+/// Ein Untertodo: ein kleiner Schritt eines der drei Todos des Tages.
+public struct Step: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public var title: String
+    public var done: Bool
+
+    public init(id: String = UUID().uuidString, title: String, done: Bool = false) {
+        self.id = id
+        self.title = title
+        self.done = done
+    }
+}
+
 /// Ein Todo.
 public struct Todo: Codable, Equatable, Sendable, Identifiable {
     public let id: String
@@ -13,6 +26,8 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
     public var mark = 0
     /// Kennung des markierten Projekts, für das es entstanden ist.
     public var project: String?
+    /// Untertodos, höchstens drei.
+    public var steps: [Step] = []
 
     public init(id: String = UUID().uuidString, title: String, done: Bool = false, extra: Bool = false, late: Bool = false, project: String? = nil) {
         self.project = project
@@ -34,6 +49,7 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
         let mark = try c.decodeIfPresent(Int.self, forKey: .mark) ?? 0
         self.mark = (0...2).contains(mark) ? mark : 0
         project = try c.decodeIfPresent(String.self, forKey: .project)
+        steps = Array(try c.decodeIfPresent([Step].self, forKey: .steps)?.prefix(DayPlan.limit) ?? [])
     }
 }
 
@@ -116,11 +132,51 @@ public struct DayPlan: Codable, Equatable, Sendable {
         return true
     }
 
-    /// Ändert den Text. Ein leerer Text ändert nichts.
+    /// Untertodos gibt es nur bei den drei Todos des Tages, je höchstens drei. Ein abgehaktes bekommt keine neuen mehr.
+    public func canAddStep(to id: String) -> Bool {
+        todos.contains { $0.id == id && !$0.extra && !$0.done && $0.steps.count < Self.limit }
+    }
+
+    @discardableResult
+    public mutating func addStep(_ title: String, to id: String) -> Bool {
+        guard canAddStep(to: id), let title = Self.clean(title), let i = todos.firstIndex(where: { $0.id == id }) else { return false }
+        todos[i].steps.append(Step(title: title))
+        return true
+    }
+
+    /// Hakt ein Untertodo ab oder nimmt den Haken zurück. Das Todo darüber bleibt, wie es ist.
+    @discardableResult
+    public mutating func toggleStep(id: String) -> Bool {
+        guard let (i, j) = place(ofStep: id) else { return false }
+        todos[i].steps[j].done.toggle()
+        return true
+    }
+
+    public func step(_ id: String) -> Step? { place(ofStep: id).map { todos[$0.0].steps[$0.1] } }
+
+    private func place(ofStep id: String) -> (Int, Int)? {
+        for (i, todo) in todos.enumerated() {
+            if let j = todo.steps.firstIndex(where: { $0.id == id }) { return (i, j) }
+        }
+        return nil
+    }
+
+    /// Für die Anzeige, wenn Untertodos ausgeschaltet sind. Gespeichert bleiben sie.
+    public var withoutSteps: DayPlan {
+        var plan = self
+        for i in plan.todos.indices { plan.todos[i].steps = [] }
+        return plan
+    }
+
+    /// Ändert den Text eines Todos oder Untertodos. Ein leerer Text ändert nichts.
     @discardableResult
     public mutating func rename(id: String, to title: String) -> Bool {
-        guard let i = todos.firstIndex(where: { $0.id == id }), let title = Self.clean(title) else { return false }
-        todos[i].title = title
+        guard let title = Self.clean(title) else { return false }
+        if let i = todos.firstIndex(where: { $0.id == id }) {
+            todos[i].title = title
+        } else if let (i, j) = place(ofStep: id) {
+            todos[i].steps[j].title = title
+        } else { return false }
         return true
     }
 
@@ -135,7 +191,7 @@ public struct DayPlan: Codable, Equatable, Sendable {
     }
 
     public mutating func remove(id: String) {
-        todos.removeAll { $0.id == id }
+        if let (i, j) = place(ofStep: id) { todos[i].steps.remove(at: j) } else { todos.removeAll { $0.id == id } }
     }
 
     /// Neuer Tag: Er beginnt leer, auch Offenes kommt nicht mit.

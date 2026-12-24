@@ -100,14 +100,49 @@ enum Draw {
     }
 
     /// Der Kreis eines Todos: offen ein Ring, erledigt gefüllt mit Haken (nicht nur über die Farbe zu unterscheiden).
-    static func todoMark(center: CGPoint, done: Bool, mark: Int = 0, scale: CGFloat = 1, color: NSColor = Theme.done) {
+    /// Gibt es Untertodos, stehen sie als drei winzige Dreiecke darin.
+    static func todoMark(center: CGPoint, done: Bool, mark: Int = 0, steps: [Slot] = [], scale: CGFloat = 1, color: NSColor = Theme.done) {
         if done {
             disc(center: center, diameter: 16 * scale, color: color)
             check(center: center, scale: scale, color: .black)
         } else {
             ring(center: center, diameter: 14.5 * scale, lineWidth: 1.5 * scale, color: mark > 0 ? Theme.late : Theme.open)
-            if mark == 2 { ring(center: center, diameter: 8 * scale, lineWidth: 1.5 * scale, color: Theme.late) }
+            if !steps.isEmpty {
+                let side = 6.6 * scale, height = side * 0.866
+                // Der Schwerpunkt des Dreiecks liegt in der Mitte des Kreises.
+                parts(steps, x: center.x - side / 2, bottom: center.y + height / 3, side: side, tipUp: true, line: 0.5 * scale, small: true)
+                // Der innere Ring des angehefteten Todos rückt nach außen und macht ihnen Platz.
+                if mark == 2 { ring(center: center, diameter: 18.5 * scale, lineWidth: 1 * scale, color: Theme.late) }
+            } else if mark == 2 { ring(center: center, diameter: 8 * scale, lineWidth: 1.5 * scale, color: Theme.late) }
         }
+    }
+
+    /// Das Dreieck eines Untertodos in der Liste: offen ein Umriss, erledigt gefüllt.
+    static func stepMark(center c: CGPoint, done: Bool, color: NSColor? = nil) {
+        let side: CGFloat = 9, h = side * 0.866
+        shape([CGPoint(x: c.x - side / 2, y: c.y + h / 2), CGPoint(x: c.x, y: c.y - h / 2), CGPoint(x: c.x + side / 2, y: c.y + h / 2)],
+              color ?? (done ? Theme.done : Theme.open), filled: done, line: 1.4)
+    }
+
+    /// Ein Dreieck aus drei kleinen, eines in jeder Ecke. Das erste sitzt in der einzelnen Ecke, wenn die Spitze oben ist,
+    /// sonst links oben.
+    private static func parts(_ slots: [Slot], x: CGFloat, bottom: CGFloat, side: CGFloat, tipUp: Bool, line: CGFloat, small: Bool = false) {
+        let part = side * 0.46, h = side * 0.866, ph = part * 0.866, top = bottom - h
+        let left = x, middle = x + (side - part) / 2, right = x + side - part
+        let places = tipUp ? [(middle, top + ph), (left, bottom), (right, bottom)] : [(left, top + ph), (right, top + ph), (middle, bottom)]
+        for (slot, place) in zip(slots, places) {
+            // Im Kreis wäre ein Umriss zu fein: Freies ist dort nur angedeutet.
+            if small, slot == .free {
+                shape(corners(place.0, place.1, part, tipUp), Theme.faint, line: line)
+            } else {
+                triangle(slot, x: place.0, bottom: place.1, side: part, tipUp: tipUp, line: line)
+            }
+        }
+    }
+
+    private static func corners(_ x: CGFloat, _ bottom: CGFloat, _ side: CGFloat, _ tipUp: Bool) -> [CGPoint] {
+        let top = bottom - side * 0.866, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
+        return [CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)]
     }
 
     private static let badgeSide: CGFloat = 12.5
@@ -143,6 +178,7 @@ enum Draw {
 
     /// Die Anzeige neben der Aussparung: drei Dreiecke, jedes zweite auf der Spitze. Jedes steht für eines der drei Todos des Tages:
     /// offen blau, erledigt grün, noch frei nur ein blauer Umriss. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// Ein Todo mit Untertodos setzt sich aus drei kleinen zusammen, je Untertodo eines, bis es abgehakt ist.
     /// Jeder Zusatz hängt ein halb so großes an, für das dasselbe gilt.
     /// Für eine Ansicht, deren y-Achse nach unten zeigt.
     static func badge(center c: CGPoint, plan: DayPlan) {
@@ -153,7 +189,12 @@ enum Draw {
             joined(x: left, bottom: bottom, side: badgeSide, step: badgeStep, tipUp: true, line: 1.5)
         } else {
             for (i, slot) in slots.prefix(DayPlan.limit).enumerated() {
-                triangle(slot, x: left + CGFloat(i) * badgeStep, bottom: bottom, side: badgeSide, tipUp: i % 2 == 0, line: 1.5)
+                let x = left + CGFloat(i) * badgeStep, steps = plan.base.indices.contains(i) ? Slot.steps(of: plan.base[i]) : []
+                if steps.isEmpty {
+                    triangle(slot, x: x, bottom: bottom, side: badgeSide, tipUp: i % 2 == 0, line: 1.5)
+                } else {
+                    parts(steps, x: x, bottom: bottom, side: badgeSide, tipUp: i % 2 == 0, line: 0.9)
+                }
             }
         }
         // Die Zusätze stehen auf derselben Grundlinie, der erste schmiegt sich an die Schräge des dritten Dreiecks.
@@ -170,13 +211,12 @@ enum Draw {
     }
 
     private static func triangle(_ slot: Slot, x: CGFloat, bottom: CGFloat, side: CGFloat, tipUp: Bool, line: CGFloat) {
-        let top = bottom - side * 0.866, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
         let color = switch slot {
         case .open, .free: Theme.open
         case .focus: Theme.late
         case .done, .trio: Theme.done
         }
-        shape([CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)], color, filled: slot != .free, line: line)
+        shape(corners(x, bottom, side, tipUp), color, filled: slot != .free, line: line)
     }
 
     /// Drei geschaffte Dreiecke als eine Fläche mit Haken.

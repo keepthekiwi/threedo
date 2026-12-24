@@ -17,6 +17,7 @@ Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren
 ## Was es kann
 
 - **Dreiecke oben am Bildschirm**, neben der Kamera: Blau ist offen, Grün ist erledigt. Fährst du mit der Maus hin, klappt die Liste auf. Klick auf den Kreis hakt ab, Klick auf den Text bearbeitet, Ziehen sortiert um.
+- **Untertodos:** Jedes der drei kann bis zu drei kleine Schritte haben. Fahr über das Todo und klick auf das kleine Dreieck rechts. Zu sehen sind sie nur, solange die Maus dort ist, sein Dreieck oben besteht dann aus drei kleinen. In den Einstellungen abschaltbar.
 - **Fokus:** Ein Rechtsklick auf den Kreis färbt ihn lila, ein zweiter heftet das Todo unter die Dreiecke, ein dritter schaltet den Fokus wieder aus.
 - **„Fokus?“:** Nach 45 bis 90 Minuten schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es. Klickst du die Frage weg, schaut es nach 40 bis 60 Minuten wieder nach. Die Zeiten kannst du ändern oder die Frage abschalten.
 - **Rückblick:** die letzten sieben Tage als Liste, oder Woche, Monat, Quartal und Jahr als Dreiecke. Später Erledigtes kannst du nachtragen, es wird lila.
