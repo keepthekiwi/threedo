@@ -205,6 +205,7 @@ extension AppDelegate {
         func type(_ list: TodoListView, _ text: String) {
             (list.field?.currentEditor() as? NSTextView)?.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
         }
+        func hiddenCount(_ list: TodoListView) -> Int { (list.window as? ToolPanel)?.hiddenCountForTesting ?? -1 }
         guard let view = island.viewForTesting, let tile = widget.viewForTesting else { print("FEHLER Insel oder Widget fehlt"); exit(1) }
         // Die übrigen Prüfungen brauchen den unteren Teil sofort, das Erscheinen hat eine eigene.
         IslandView.showsLowerForTesting = true
@@ -220,7 +221,12 @@ extension AppDelegate {
             if name == "Insel" { view.expandNow() }
             clickRow(list, 0)
             check(list.editing == .new && list.field?.currentEditor() != nil, "\(name): Klick auf „Neues Todo“ öffnet die Eingabe mit Cursor")
-            for t in ["eins", "zwei", "drei"] { type(list, t); list.submit() }
+            let hidden = hiddenCount(list)
+            for t in ["eins", "zwei"] { type(list, t); list.submit() }
+            check(hiddenCount(list) == hidden && list.window?.isKeyWindow == true, "\(name): Zwischen zwei Todos verschwindet das Fenster nicht")
+            type(list, "drei")
+            list.submit()
+            check(list.window?.isKeyWindow == false, "\(name): Nach dem dritten ist die Tastatur wieder frei")
             check(plan.todos.map(\.title) == ["eins", "zwei", "drei"] && list.editing == nil, "\(name): drei Todos nacheinander mit Return eingegeben, danach ist Schluss")
             check(!list.items.contains(.add), "\(name): bei drei offenen gibt es keine Zeile zum Hinzufügen")
             clickMark(list, 1)
@@ -304,7 +310,14 @@ extension AppDelegate {
             let closedHeight = list.window?.frame.height ?? 0, first = list.todoItems.count
             clickRow(list, first)
             clickRow(list, first + 1)
-            for t in ["Kurs", "Website", "Buch"] { type(list, t); list.submit() }
+            let hidden = hiddenCount(list)
+            for t in ["Kurs", "Website", "Test", "Buch"] { type(list, t); list.submit() }
+            check(hiddenCount(list) == hidden && list.window?.isKeyWindow == true, "\(name): Nach einem neuen Projekt bleibt das Fenster stehen")
+            type(list, "halb")
+            clickClose(list, first + 3)
+            check(projects.items.map(\.title) == ["Kurs", "Website", "Buch"] && list.editing == .newProject && list.field?.currentEditor()?.string == "halb"
+                  && hiddenCount(list) == hidden && list.field.map { abs($0.frame.midY - list.rects()[first + 4].midY) < 2 } == true,
+                  "\(name): Das (x) löscht ein Projekt, die angefangene Eingabe bleibt dabei offen")
             let goesOn = list.editing == .newProject
             list.finishEditing(commit: false)
             check(goesOn && projects.items.map(\.title) == ["Kurs", "Website", "Buch"] && plan == todos,

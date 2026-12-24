@@ -500,7 +500,9 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     }
 
     func beginEditing(_ target: Target) {
-        finishEditing(commit: true)
+        // Geht es gleich mit der nächsten Eingabe weiter, bleibt die Tastatur hier. Sonst verschwände das Fenster kurz.
+        finishEditing(commit: true, keepKeyboard: true)
+        defer { releaseKeyboard() }
         guard let window = window as? ToolPanel else { return }
         var text = "", hint = L("What needs doing?", "Was steht an?")
         switch target {
@@ -584,9 +586,10 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         let wasSuggestion = if case .suggestion? = editing { true } else { false }
         let wasNew = editing == .new || wasSuggestion, wasProject = editing == .newProject
         let empty = DayPlan.clean(field?.stringValue ?? "") == nil
-        finishEditing(commit: true, continues: wasNew && !empty)
+        finishEditing(commit: true, keepKeyboard: true, continues: wasNew && !empty)
         if wasNew, !empty, plan.canAdd, !plan.nextIsExtra { beginEditing(nextTarget(afterSuggestion: wasSuggestion)) } else { dropQuestion() }
         if wasProject, !empty { beginEditing(.newProject) }
+        releaseKeyboard()
     }
 
     /// Nach einem Vorschlag kommt der nächste Vorschlag, nach einem freien Todo die freie Zeile, solange es sie gibt.
@@ -728,7 +731,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             }
         case .project(let project, _) where isOnClose(start):
             guard event.clickCount < 2, isOnClose(convert(event.locationInWindow, from: nil)) else { return }
-            finishEditing(commit: true)
+            // Nach dem Anlegen ist schon das nächste Feld offen. Es bleibt samt Text stehen, während ein anderes Projekt geht.
+            if editing != .newProject { finishEditing(commit: true) }
             actions?.remove(id: project.id)
         case .todo(let todo): beginEditing(.existing(todo.id))
         case .project(let project, _): beginEditing(.existing(project.id))
