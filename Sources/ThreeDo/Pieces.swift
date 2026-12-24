@@ -147,6 +147,28 @@ final class TopPanelView: PieceView {
 /// Eine Zeile der Liste.
 final class ItemView: PieceView {
     static let titleX: CGFloat = 36
+    /// Untertodos sind eingerückt, ihre Zeile ist entsprechend schmaler.
+    static let stepInset: CGFloat = 26
+    /// Wo der Text in der Zeile beginnt.
+    static func titleX(_ item: ListItem) -> CGFloat {
+        switch item {
+        case .step, .addStep: 28
+        default: titleX
+        }
+    }
+    static func font(_ item: ListItem) -> NSFont {
+        switch item {
+        case .step, .addStep: Theme.font(12)
+        default: Theme.font(13, .medium)
+        }
+    }
+    /// Breite der Fläche links neben dem (x), auf der beim Überfahren das Dreieck für das erste Untertodo steht.
+    static let stepWidth: CGFloat = 26
+    /// Hat ein Todo des Tages noch keine Untertodos, legt das Dreieck in seiner Zeile das erste an.
+    static func offersStep(_ item: ListItem?) -> Bool {
+        guard case .todo(let todo)? = item, Prefs.shared.showSteps else { return false }
+        return !todo.extra && !todo.done && todo.steps.isEmpty
+    }
     /// Breite der Fläche am rechten Rand, auf der beim Überfahren das (x) zum Löschen steht.
     static let closeWidth: CGFloat = 34
     /// Platz für den Tag rechts neben einem Todo der Vortage.
@@ -159,7 +181,8 @@ final class ItemView: PieceView {
     var item: ListItem? {
         didSet {
             guard item != oldValue else { return }
-            if case .todo(let new)? = item, case .todo(let old)? = oldValue, new.id == old.id, new.done != old.done || new.mark != old.mark { fadeNextChange() }
+            if case .todo(let new)? = item, case .todo(let old)? = oldValue, new.id == old.id, new.done != old.done || new.mark != old.mark || new.steps != old.steps { fadeNextChange() }
+            if case .step(let new, _)? = item, case .step(let old, _)? = oldValue, new.id == old.id { fadeNextChange(duration: 0.25) }
             // Ein Vorschlag erscheint, verschwindet oder wird zum Todo.
             if isSuggestion(item) || isSuggestion(oldValue) { fadeNextChange() }
             if case .past(let new)? = item, case .past(let old)? = oldValue, new.todo.id == old.todo.id { fadeNextChange() }
@@ -172,6 +195,10 @@ final class ItemView: PieceView {
     /// Die Maus steht auf dem (x).
     var closeHot = false {
         didSet { if closeHot != oldValue { needsDisplay = true } }
+    }
+    /// Die Maus steht auf dem Dreieck für das erste Untertodo.
+    var stepHot = false {
+        didSet { if stepHot != oldValue { needsDisplay = true } }
     }
     /// Die Zeile wird gerade gezogen: angehoben dargestellt und über den anderen.
     var lifted = false {
@@ -208,9 +235,9 @@ final class ItemView: PieceView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let item else { return }
-        let b = bounds
-        let mark = CGPoint(x: b.minX + 18, y: b.midY)
-        let title = NSRect(x: Self.titleX, y: 0, width: b.width - Self.titleX - 12, height: b.height)
+        let b = bounds, titleX = Self.titleX(item)
+        let mark = CGPoint(x: b.minX + titleX / 2, y: b.midY)
+        let title = NSRect(x: titleX, y: 0, width: b.width - titleX - 12, height: b.height)
         if case .project(let project, _) = item, project.marked, !editing {
             if lifted { Draw.roundedFill(b, radius: 10, color: Theme.raised) }
             Draw.roundedFill(b, radius: 10, color: Theme.late.withAlphaComponent(hovered || lifted ? 0.5 : 0.36))
@@ -226,11 +253,25 @@ final class ItemView: PieceView {
         }
         switch item {
         case .todo(let todo):
-            Draw.todoMark(center: mark, done: todo.done, mark: todo.mark)
+            Draw.todoMark(center: mark, done: todo.done, mark: todo.mark, steps: Slot.steps(of: todo))
             guard !editing else { return }
-            let title = drawClose(title)
+            var title = drawClose(title)
+            if hovered, !lifted, Self.offersStep(item) {
+                title.size.width -= Self.stepWidth
+                let place = CGPoint(x: b.maxX - Self.closeWidth - Self.stepWidth / 2 + 2, y: b.midY)
+                if stepHot { Draw.disc(center: place, diameter: 20, color: Theme.border) }
+                Draw.stepMark(center: CGPoint(x: place.x, y: place.y - 1), done: false, color: stepHot ? Theme.textPrimary : Theme.textSecondary)
+            }
             Draw.text(todo.title, in: title, font: Theme.font(13, .medium),
                       color: todo.done ? Theme.textSecondary : Theme.textPrimary, struck: todo.done)
+        case .step(let step, _):
+            Draw.stepMark(center: mark, done: step.done)
+            guard !editing else { return }
+            Draw.text(step.title, in: drawClose(title), font: Self.font(item), color: step.done ? Theme.textSecondary : Theme.textPrimary, struck: step.done)
+        case .addStep:
+            Draw.stepMark(center: mark, done: false, color: Theme.faint)
+            guard !editing else { return }
+            Draw.text(L("New sub-to-do", "Neues Untertodo"), in: title, font: Self.font(item), color: Theme.textSecondary)
         case .add:
             Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.faint)
             guard !editing else { return }

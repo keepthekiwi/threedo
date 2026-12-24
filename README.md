@@ -17,6 +17,7 @@ Most of us have far too many to-dos. It is enough to focus on three. ThreeDo is 
 ## What it does
 
 - **Triangles at the top of the screen**, next to the camera: blue is open, green is done. Move the mouse there and the list unfolds. Click a circle to check off a to-do, click the text to edit, drag to reorder.
+- **Sub-to-dos:** each of the three can have up to three small steps. Hover over the to-do and click the small triangle on the right. They only show while the mouse is there, and the to-do’s triangle at the top is then made of three small ones. You can turn this off in the settings.
 - **Focus:** right-click a circle to turn it purple, right-click again to pin the to-do below the triangles, a third time to switch it off.
 - **“Focus?”:** after 45 to 90 minutes ThreeDo checks. If one of your three is still open and you haven’t checked anything off since the last time, it asks. Click the question away and the next check comes after 40 to 60 minutes. You can change the times or turn it off.
 - **Look back:** the last seven days as a list, or week, month, quarter and year as triangles. To-dos you finished later can still be checked off and turn purple.

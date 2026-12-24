@@ -64,6 +64,11 @@ final class Prefs {
         get { d.object(forKey: "markProjects") as? Bool ?? true }
         set { d.set(newValue, forKey: "markProjects") }
     }
+    /// Untertodos zu den drei Todos des Tages. Ausgeschaltet bleiben vorhandene gespeichert.
+    var showSteps: Bool {
+        get { d.object(forKey: "showSteps") as? Bool ?? true }
+        set { d.set(newValue, forKey: "showSteps") }
+    }
     /// Fragen über der leeren Liste. Eine leere Auswahl zeigt keine.
     var questions: [String] {
         get { d.stringArray(forKey: "questions") ?? Questions.standard() }
