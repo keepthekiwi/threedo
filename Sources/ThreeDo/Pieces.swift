@@ -183,10 +183,32 @@ final class ItemView: PieceView {
     }
     /// Breite der Fläche links neben dem (x), auf der beim Überfahren das Dreieck für das erste Untertodo steht.
     static let stepWidth: CGFloat = 26
-    /// Hat ein Todo des Tages noch keine Untertodos, legt das Dreieck in seiner Zeile das erste an.
+    /// Hat ein Todo des Tages oder ein Projekt noch keine Untertodos, legt das Dreieck in seiner Zeile das erste an.
     static func offersStep(_ item: ListItem?) -> Bool {
-        guard case .todo(let todo)? = item, Prefs.shared.showSteps else { return false }
-        return !todo.extra && !todo.done && todo.steps.isEmpty
+        guard Prefs.shared.showSteps else { return false }
+        return switch item {
+        case .todo(let todo)?: !todo.extra && !todo.done && todo.steps.isEmpty
+        case .project(let project, _)?: project.steps.isEmpty
+        default: false
+        }
+    }
+    /// Platz für das Dreieck mit den Untertodos eines Projekts, links neben seinem Alter.
+    static let stepsWidth: CGFloat = 18
+
+    /// Wo in der Zeile das Dreieck mit den Untertodos steht: bei einem Todo im Kreis, bei einem Projekt rechts.
+    func stepsX(_ item: ListItem) -> CGFloat {
+        guard case .project(let project, _) = item else { return Self.titleX(item) / 2 }
+        if hovered, !lifted { return bounds.maxX - Self.closeWidth - Self.stepWidth / 2 + 2 }
+        return bounds.maxX - 12 - Draw.width(project.age(today: today), font: Theme.font(11)) - 6 - 5
+    }
+
+    /// Das Dreieck, das beim Überfahren das erste Untertodo anlegt. Gibt zurück, wie viel Platz dem Text bleibt.
+    private func drawOffer(_ title: NSRect, color: NSColor = Theme.textSecondary) -> NSRect {
+        guard hovered, !lifted, Self.offersStep(item) else { return title }
+        let place = CGPoint(x: bounds.maxX - Self.closeWidth - Self.stepWidth / 2 + 2, y: bounds.midY)
+        if stepHot { Draw.disc(center: place, diameter: 20, color: Theme.border) }
+        Draw.stepMark(center: CGPoint(x: place.x, y: place.y - 1), color: stepHot ? Theme.textPrimary : color)
+        return NSRect(x: title.minX, y: title.minY, width: title.width - Self.stepWidth, height: title.height)
     }
     /// Breite der Fläche am rechten Rand, auf der beim Überfahren das (x) zum Löschen steht.
     static let closeWidth: CGFloat = 34
@@ -201,6 +223,11 @@ final class ItemView: PieceView {
     var stepSide: Int? {
         didSet { if stepSide != oldValue { needsDisplay = true } }
     }
+    /// Die Zeile liegt auf der blauen Fläche. Graues braucht dort mehr Kontrast.
+    var onPanel = false {
+        didSet { if onPanel != oldValue { needsDisplay = true } }
+    }
+    private var quiet: NSColor { onPanel ? Theme.textPrimary.withAlphaComponent(0.7) : Theme.textSecondary }
     /// Während der Bewegung beim Abhaken eines Untertodos steht die Zeile noch da wie vorher, siehe `Celebration.playStep`.
     private var held: ListItem?
     /// Das Zeichen links zeigt solange die Bewegung.
@@ -226,6 +253,7 @@ final class ItemView: PieceView {
             guard item != oldValue else { return }
             (held, hidesMark) = (nil, false)
             if case .todo(let new)? = item, case .todo(let old)? = oldValue, new.id == old.id, new.done != old.done || new.mark != old.mark || new.steps != old.steps { fadeNextChange() }
+            if case .project(let new, _)? = item, case .project(let old, _)? = oldValue, new.id == old.id, new.steps != old.steps { fadeNextChange() }
             if case .step(let new, _)? = item, case .step(let old, _)? = oldValue, new.id == old.id { fadeNextChange(duration: 0.25) }
             // Ein Vorschlag erscheint, verschwindet oder wird zum Todo.
             if isSuggestion(item) || isSuggestion(oldValue) { fadeNextChange() }
@@ -302,23 +330,17 @@ final class ItemView: PieceView {
         case .todo(let todo):
             if !hidesMark { Draw.todoMark(center: mark, done: todo.done, mark: todo.mark, steps: Slot.steps(of: todo)) }
             guard !editing else { return }
-            var title = drawClose(title)
-            if hovered, !lifted, Self.offersStep(item) {
-                title.size.width -= Self.stepWidth
-                let place = CGPoint(x: b.maxX - Self.closeWidth - Self.stepWidth / 2 + 2, y: b.midY)
-                if stepHot { Draw.disc(center: place, diameter: 20, color: Theme.border) }
-                Draw.stepMark(center: CGPoint(x: place.x, y: place.y - 1), color: stepHot ? Theme.textPrimary : Theme.textSecondary)
-            }
+            let title = drawOffer(drawClose(title))
             Draw.text(todo.title, in: title, font: Theme.font(13, .medium),
                       color: todo.done ? Theme.textSecondary : Theme.textPrimary, struck: todo.done)
         case .step(let step, _):
             if !hidesMark { Draw.stepMark(center: mark, side: stepSide, done: step.done, mark: step.mark) }
             guard !editing else { return }
-            Draw.text(step.title, in: drawClose(title), font: Self.font(item), color: step.done ? Theme.textSecondary : Theme.textPrimary, struck: step.done)
+            Draw.text(step.title, in: drawClose(title, color: quiet), font: Self.font(item), color: step.done ? quiet : Theme.textPrimary, struck: step.done)
         case .addStep:
-            Draw.stepMark(center: mark, color: Theme.faint)
+            Draw.stepMark(center: mark, color: onPanel ? quiet : Theme.faint)
             guard !editing else { return }
-            Draw.text(L("New sub-to-do", "Neues Untertodo"), in: title, font: Self.font(item), color: Theme.textSecondary)
+            Draw.text(L("New sub-to-do", "Neues Untertodo"), in: title, font: Self.font(item), color: quiet)
         case .add:
             Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.free)
             guard !editing else { return }
@@ -343,10 +365,16 @@ final class ItemView: PieceView {
             let age = project.age(today: today), font = Theme.font(11), showsAge = !hovered || lifted
             // Auf der blauen und der lila Fläche braucht es mehr Kontrast.
             let side = top || project.marked ? Theme.textPrimary.withAlphaComponent(0.75) : Theme.textSecondary
-            var room = drawClose(title, color: side)
+            var room = drawOffer(drawClose(title, color: side), color: side)
             if showsAge {
                 Draw.text(age, in: title, font: font, color: side, alignment: .right)
                 room.size.width -= Draw.width(age, font: font) + 10
+            }
+            if !project.steps.isEmpty {
+                let length: CGFloat = 8.2, x = stepsX(item)
+                // Wie im Kreis eines Todos: jede Seite ein Untertodo.
+                if !hidesMark { Draw.frame(Slot.sides(of: project.steps), Draw.corners(x - length / 2, b.midY + 0.4 + length * 0.866 / 3, length, true), free: side.withAlphaComponent(0.35), line: 1.2) }
+                room.size.width -= showsAge ? Self.stepsWidth : Self.stepWidth
             }
             Draw.text(project.title, in: room, font: Theme.font(13), color: Theme.textPrimary)
         case .title(let text, let hint):

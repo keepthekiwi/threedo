@@ -1,9 +1,9 @@
 /// Was in der Liste untereinander steht.
 public enum ListItem: Equatable, Sendable {
     case todo(Todo)
-    /// Untertodo, eingerückt unter seinem Todo.
+    /// Untertodo, eingerückt unter seinem Todo oder Projekt.
     case step(Step, of: String)
-    /// Zeile zum Hinzufügen eines Untertodos zu dem Todo mit dieser Kennung.
+    /// Zeile zum Hinzufügen eines Untertodos zu dem Todo oder Projekt mit dieser Kennung.
     case addStep(String)
     /// Zeile zum Hinzufügen. Es gibt sie nur, wenn die Regel ein neues Todo erlaubt.
     case add
@@ -78,7 +78,8 @@ public enum ListItem: Equatable, Sendable {
     /// `all`: So viele passen auf den Bildschirm, wenn alle gezeigt werden sollen. Ohne Angabe gilt der übliche Ausschnitt.
     public static func lastOffset(_ projects: Projects, all: Int? = nil) -> Int { max(0, projects.items.count - (all ?? visibleProjects)) }
 
-    public static func items(for projects: Projects, open: Bool, offset: Int, all fitting: Int? = nil) -> [ListItem] {
+    /// `steps`: Von diesen Projekten sind die Untertodos zu sehen. `addsTo`: Für dieses wird gerade eines eingegeben.
+    public static func items(for projects: Projects, open: Bool, offset: Int, all fitting: Int? = nil, steps: Set<String> = [], addsTo: String? = nil) -> [ListItem] {
         let all = projects.items, heading = ListItem.section(.projects, count: all.count, open: open)
         guard open else { return [heading] }
         let first = min(max(offset, 0), lastOffset(projects, all: fitting)), shown = all.dropFirst(first).prefix(fitting ?? visibleProjects)
@@ -87,12 +88,16 @@ public enum ListItem: Equatable, Sendable {
         if all.count > topProjects, first < topProjects { rows.insert(.line, at: topProjects - first) }
         rows.append(.addProject(above: first, below: all.count - first - shown.count))
         if all.count > visibleProjects { rows.append(.all(count: all.count, shown: fitting != nil)) }
-        return [heading] + rows
+        return [heading] + rows.flatMap { row -> [ListItem] in
+            guard case .project(let project, _) = row, steps.contains(project.id) else { return [row] }
+            let adds = projects.canAddStep(to: project.id) && (!project.steps.isEmpty || addsTo == project.id)
+            return [row] + project.steps.map { .step($0, of: project.id) } + (adds ? [.addStep(project.id)] : [])
+        }
     }
 
     /// Ein Thema: seine Überschrift, darunter die Projekte wie in "Projekte & Next", immer aufgeklappt.
-    public static func items(for topic: Topic, hint: String? = nil, offset: Int, all fitting: Int? = nil) -> [ListItem] {
-        [.title(topic.title, hint: hint)] + items(for: topic.projects, open: true, offset: offset, all: fitting).dropFirst()
+    public static func items(for topic: Topic, hint: String? = nil, offset: Int, all fitting: Int? = nil, steps: Set<String> = [], addsTo: String? = nil) -> [ListItem] {
+        [.title(topic.title, hint: hint)] + items(for: topic.projects, open: true, offset: offset, all: fitting, steps: steps, addsTo: addsTo).dropFirst()
     }
 
     /// Mehr Zusätze zeigt die Liste nicht auf einmal, damit sie auch an langen Tagen kurz bleibt.
@@ -167,8 +172,13 @@ public enum Slot: Equatable, Sendable {
     /// Die drei Seiten im Dreieck eines offenen Todos mit Untertodos. Ohne Untertodos oder
     /// abgehakt ist es ein ganzes: dann leer. `focus`: Auch zeigen, welche im Fokus sind.
     public static func steps(of todo: Todo, focus: Bool = true) -> [Slot] {
-        guard !todo.done, !todo.steps.isEmpty else { return [] }
-        let slots = todo.steps.prefix(DayPlan.limit).map { $0.done ? Slot.done : focus && $0.mark > 0 ? .focus : .open }
+        todo.done ? [] : sides(of: todo.steps, focus: focus)
+    }
+
+    /// Dasselbe Dreieck für Untertodos eines Projekts.
+    public static func sides(of steps: [Step], focus: Bool = true) -> [Slot] {
+        guard !steps.isEmpty else { return [] }
+        let slots = steps.prefix(DayPlan.limit).map { $0.done ? Slot.done : focus && $0.mark > 0 ? .focus : .open }
         return slots + Array(repeating: .free, count: DayPlan.limit - slots.count)
     }
 

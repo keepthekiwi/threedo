@@ -21,8 +21,9 @@ Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren
 - **Fokus:** Ein Rechtsklick auf den Kreis färbt ihn lila, ein zweiter heftet das Todo unter die Dreiecke, ein dritter schaltet den Fokus wieder aus. Das geht auch beim Dreieck eines Untertodos. Was im Fokus ist, steht am nächsten Tag wieder in der Liste.
 - **„Fokus?“:** Nach 45 bis 90 Minuten schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es. Klickst du die Frage weg, schaut es nach 40 bis 60 Minuten wieder nach. Die Zeiten kannst du ändern oder die Frage abschalten.
 - **Rückblick:** die letzten sieben Tage als Liste, oder Woche, Monat, Quartal und Jahr als Dreiecke. Später Erledigtes kannst du nachtragen, es wird lila.
-- **Projekte & Next:** eine Liste für das, was als Nächstes kommt. Abhaken kann man dort nichts. Bis zu drei Projekte lassen sich mit Rechtsklick markieren: Sie werden lila, rücken nach oben und stehen an jedem neuen Tag auf deinen freien Todo-Plätzen.
+- **Projekte & Next:** eine Liste für das, was als Nächstes kommt. Die Projekte selbst hakt man nicht ab. Jedes Projekt kann bis zu drei Untertodos haben, sie funktionieren wie oben. Bis zu drei Projekte lassen sich mit Rechtsklick markieren: Sie werden lila, rücken nach oben und stehen an jedem neuen Tag auf deinen freien Todo-Plätzen.
 - **Themen-Widgets:** Das (+) neben dem Zahnrad legt ein eigenes Widget für ein Thema an. Gib ihm eine Überschrift und trag Projekte ein. Sie sehen aus wie unter „Projekte & Next“, kommen aber nicht auf deine Todo-Plätze. In den Einstellungen abschaltbar.
+- **Töne** beim Abhaken, mit Finale, wenn alle drei geschafft sind. In den Einstellungen wählst du einen von fünf Klängen oder schaltest sie ab. Sie sind so laut wie die Warntöne deines Mac.
 - **Zwei Schreibtisch-Widgets**, verschiebbar und abschaltbar.
 - **Fragen** über der leeren Liste helfen beim Auswählen. Du kannst eigene ergänzen und jede entfernen.
 - **Englisch und Deutsch**, umschaltbar in den Einstellungen. Beim ersten Start ist es Englisch.

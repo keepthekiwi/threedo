@@ -55,6 +55,7 @@ extension AppDelegate {
             Language.chosen = l
             languageChanged()
         }
+        SoundPlayer.shared.muted = !Set(args).isDisjoint(with: ["--selbsttest", "--speicher", "--bilder"])
         if args.contains("--demo") {
             replaceForTesting(Self.plan(Self.titles, done: [0], then: [Self.dentist]))
         }
@@ -174,6 +175,7 @@ extension AppDelegate {
     private func memoryCycle(_ rounds: Int) {
         guard rounds > 0, let view = island.viewForTesting else { print("bereit"); fflush(stdout); return }
         view.expandNow()
+        SoundPlayer.shared.play(.todo)
         view.list.beginEditing(.new)
         settings.open(below: view.window?.frame ?? .zero, makeKey: false)
         replaceForTesting(Self.history())
@@ -377,6 +379,66 @@ extension AppDelegate {
                 }
                 check(!made.isRaised, "Themen: Ein Klick woanders legt das Widget auf den Schreibtisch")
             }
+            // Untertodos der Projekte, erst im Themen-Widget, dann unter "Projekte & Next".
+            Prefs.shared.showSteps = true
+            settings.onChange?()
+            replaceForTesting(Projects(["haupt", "neben"]))
+            view.expandNow()
+            view.list.openSection = .projects
+            for (name, list) in [("Themen", l), ("Projekte & Next", view.list)] {
+                func all() -> [Project] { name == "Themen" ? topics.items[0].projects.items : projects.items }
+                func row(_ id: String) -> Int { list.items.firstIndex { if case .project(let p, _) = $0 { p.id == id } else { false } } ?? 0 }
+                func at(_ x: CGFloat, _ i: Int) -> NSPoint { list.convert(NSPoint(x: x, y: list.rects()[i].midY), to: nil) }
+                func move(_ i: Int) {
+                    if let e = NSEvent.mouseEvent(with: .mouseMoved, location: at(60, i), modifierFlags: [], timestamp: 0, windowNumber: list.window?.windowNumber ?? 0,
+                                                  context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { list.mouseMoved(with: e) }
+                }
+                let id = all()[1].id, count = all().count, low = list.preferredHeight, planBefore = plan
+                click(list, at(list.bounds.width - ItemView.closeWidth - 10, row(id)))
+                let asks = list.editing == .newStep(id)
+                for t in ["s1", "s2", "s3"] { type(list, t); list.submit() }
+                check(asks && all()[1].steps.map(\.title) == ["s1", "s2", "s3"] && all().count == count && list.editing == nil && list.settledForTesting && list.preferredHeight == low + 3 * 28,
+                      "\(name): Drei Untertodos zu einem Projekt nacheinander mit Return, danach ist Schluss")
+                check(list.topPanelFitsForTesting, "\(name): Die Fläche der ersten fünf umfasst auch ihre Untertodos")
+                let heard = SoundPlayer.shared.playedForTesting.count
+                click(list, at(ItemView.stepInset + 14, row(id) + 2))
+                let flies = Celebration.isStepRunning(in: list) || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                check(flies && all()[1].steps.map(\.done) == [false, true, false] && SoundPlayer.shared.playedForTesting.dropFirst(heard) == ["step"] && reached { !Celebration.isStepRunning(in: list) } && list.settledForTesting,
+                      "\(name): Ein Untertodo lässt sich abhaken, mit Bewegung und Ton")
+                rightClickRow(list, row(id) + 1)
+                let calm = all()[1].steps.allSatisfy { $0.mark == 0 }
+                clickRow(list, row(id) + 3)
+                type(list, "!")
+                list.finishEditing(commit: true)
+                clickClose(list, row(id) + 1)
+                check(calm && all()[1].steps.map(\.title) == ["s2", "s3!"] && all().count == count && plan == planBefore, "\(name): Untertodos bearbeiten und löschen, Projekt und Todos bleiben")
+                list.openSteps = []
+                move(row(id))
+                check(reached { list.openSteps == [id] } && (name != "Themen" || reached { made.frame.height == made.view.preferredSize.height && made.view.preferredSize.height == list.preferredHeight + 20 }) && list.settledForTesting,
+                      "\(name): Untertodos kommen mit der Maus, und das Widget wächst mit")
+                Prefs.shared.showSteps = false
+                settings.onChange?()
+                let off = !list.items.contains { if case .step = $0 { true } else { false } } && all()[1].steps.count == 2
+                Prefs.shared.showSteps = true
+                settings.onChange?()
+                check(off, "\(name): Ausgeschaltet verschwinden Untertodos und bleiben gespeichert")
+                list.openSteps = []
+            }
+            // Nie mehr als drei offene auf einmal.
+            for p in topics.items[0].projects.items where p.steps.isEmpty { addStep("x", to: p.id) }
+            for i in 0..<5 {
+                let id = topics.items[0].projects.items[i].id
+                if let row = l.items.firstIndex(where: { if case .project(let p, _) = $0 { p.id == id } else { false } }),
+                   let e = NSEvent.mouseEvent(with: .mouseMoved, location: l.convert(NSPoint(x: 60, y: l.rects()[row].midY), to: nil), modifierFlags: [], timestamp: 0,
+                                              windowNumber: l.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { l.mouseMoved(with: e) }
+                _ = reached { l.openSteps.contains(id) }
+            }
+            check(l.openSteps == Set(topics.items[0].projects.items[2...4].map(\.id)) && l.settledForTesting, "Themen: Es sind nie mehr als drei Projekte mit Untertodos offen")
+            l.openSteps = []
+            view.list.openSection = nil
+            Prefs.shared.showSteps = false
+            settings.onChange?()
+
             func corner(_ tile: TopicTile?) -> NSPoint? { tile.map { NSPoint(x: $0.frame.minX, y: $0.frame.maxY) } }
             _ = reached { made.frame.height == made.view.preferredSize.height }
             let kept = topics, place = corner(made)
@@ -979,13 +1041,44 @@ extension AppDelegate {
             replaceForTesting(Self.plan(["a", "b", "c"], done: [0]))
             if name == "Insel" { view.expandNow() }
             func layers() -> Int { list.subviews.first { $0 is Celebration }?.layer?.sublayers?.count ?? 0 }
+            let player = SoundPlayer.shared, heard = player.playedForTesting.count
             clickMark(list, 1)
             let second = layers()
             clickMark(list, 2)
+            check(player.playedForTesting.dropFirst(heard) == ["todo", "finale"] && !player.isIdleForTesting, "\(name): Ton beim Abhaken, beim dritten Todo das Finale")
             check(second > 0 && layers() > second && reached { layers() > second } && plan.isMainDone, "\(name): Beim dritten Todo folgt das Finale (\(second), \(layers()) Ebenen)")
             check({ let end = Date().addingTimeInterval(5); while layers() > 0, Date() < end { wait(0.05) }; return layers() == 0 }(), "\(name): Danach ist die Animation wieder abgebaut")
+            // Haken zurücknehmen beendet den Ton, statt einen neuen zu spielen.
+            clickMark(list, 2)
+            check(player.isIdleForTesting && player.playedForTesting.count == heard + 2 && plan.openCount == 1, "\(name): Haken zurücknehmen ist still")
         }
         check(settings.focusDemo?.isRunningForTesting == true && settings.projectDemo?.isRunningForTesting == true, "Einstellungen: Die Erklärungen zum Rechtsklick laufen")
+
+        // Töne: Auswahl spielt vor, Schalter macht alles still.
+        if let choice = settings.soundForTesting.choice, let toggle = settings.soundForTesting.toggle {
+            let player = SoundPlayer.shared, before = Prefs.shared.soundProfile
+            var fits = Prefs.shared.soundOn
+            for (i, profile) in SoundProfile.allCases.enumerated() {
+                click(choice, choice.convert(NSPoint(x: choice.rect(i).midX, y: choice.bounds.midY), to: nil))
+                fits = fits && Prefs.shared.soundProfile == profile && choice.selected == i && player.playedForTesting.last == "preview" && !player.isIdleForTesting
+            }
+            check(fits, "Töne: Jeder der fünf Klänge lässt sich wählen und spielt sich vor")
+            toggle.performClick(nil)
+            let silent = !Prefs.shared.soundOn && player.isIdleForTesting, count = player.playedForTesting.count
+            replaceForTesting(Self.plan(["a"], done: []))
+            self.toggle(id: plan.todos[0].id)
+            click(choice, choice.convert(NSPoint(x: choice.rect(0).midX, y: choice.bounds.midY), to: nil))
+            check(silent && player.playedForTesting.count == count && Prefs.shared.soundProfile == SoundProfile.allCases.last, "Töne: ausgeschaltet bleibt alles still")
+            toggle.performClick(nil)
+            var step = Self.plan(["a"], done: [])
+            step.addStep("b", to: step.todos[0].id)
+            replaceForTesting(step)
+            toggleStep(id: step.todos[0].steps[0].id)
+            check(Prefs.shared.soundOn && player.playedForTesting.last == "step" && reached { player.isIdleForTesting }, "Töne: Untertodo klingt, danach ist der Ton wieder weg")
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
+            check(!files.contains { $0.hasPrefix("ton") }, "Töne: Es bleibt keine Datei liegen")
+            Prefs.shared.soundProfile = before
+        } else { check(false, "Töne: Auswahl fehlt in den Einstellungen") }
 
         // Rechtsklick auf den Kreis: lila, angeheftet, aus. In Insel, breitem und kleinem Widget.
         func rightClick(_ view: NSView, _ p: NSPoint) {
@@ -1507,6 +1600,23 @@ extension AppDelegate {
             tile?.view.list.hoverForTesting(nil)
             markProject(id: topics.items[0].projects.items[3].id)
             picture("thema-hinweis", tile?.view)
+            topicTiles.show(hint: nil)
+            let some = topics.items[0].projects.items
+            for t in Self.stepTitles { for p in [some[0], some[3], some[6]] { addStep(t, to: p.id) } }
+            addStep(Self.stepTitles[0], to: some[1].id)
+            for i in [0, 3] { toggleStep(id: topics.items[0].projects.items[i].steps[0].id) }
+            for s in topics.items[0].projects.items[6].steps { toggleStep(id: s.id) }
+            tile?.view.list.openSteps = [some[0].id, some[1].id, some[3].id]
+            tile?.layout()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            picture("thema-schritte", tile?.view)
+            tile?.view.list.openSteps = []
+            picture("thema-schritte-zu", tile?.view)
+            tile?.view.list.hoverForTesting(1)
+            picture("thema-schritte-maus", tile?.view)
+            tile?.view.list.hoverForTesting(5)
+            picture("thema-schritte-neu", tile?.view)
+            tile?.view.list.hoverForTesting(nil)
             tile?.view.list.beginEditing(.title)
             picture("thema-eingabe", tile?.view)
             tile?.view.list.finishEditing(commit: false)

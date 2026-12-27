@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ein kommendes Projekt. Bewusst kein Todo: Es wird nicht abgehakt und zählt nirgends mit.
+/// Ein kommendes Projekt. Bewusst kein Todo: Es wird nicht abgehakt und zählt nirgends mit. Abhaken lassen sich nur seine Untertodos.
 public struct Project: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public var title: String
@@ -8,6 +8,8 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
     public internal(set) var since: String?
     /// Markiert: steht lila ganz oben und wird an jedem Tag auf einem freien Todo-Platz vorgeschlagen.
     public internal(set) var marked = false
+    /// Untertodos, höchstens drei wie bei einem Todo.
+    public internal(set) var steps: [Step] = []
 
     public init(id: String = UUID().uuidString, title: String, since: String? = nil) {
         self.id = id
@@ -15,13 +17,14 @@ public struct Project: Codable, Equatable, Sendable, Identifiable {
         self.since = since
     }
 
-    /// Ältere Dateien kennen `marked` noch nicht.
+    /// Ältere Dateien kennen `marked` und `steps` noch nicht.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
         since = try c.decodeIfPresent(String.self, forKey: .since)
         marked = try c.decodeIfPresent(Bool.self, forKey: .marked) ?? false
+        steps = Array(try c.decodeIfPresent([Step].self, forKey: .steps)?.prefix(DayPlan.limit) ?? [])
     }
 
     /// Wie lange es das Projekt schon gibt: "today", "3 days", "2 weeks", "5 months", "1 year".
@@ -48,7 +51,44 @@ public struct Projects: Codable, Equatable, Sendable {
 
     public init(_ titles: [String] = [], since: String? = nil) { items = titles.map { Project(title: $0, since: since) } }
 
-    public func contains(_ id: String) -> Bool { items.contains { $0.id == id } }
+    /// Ein Projekt oder ein Untertodo eines Projekts.
+    public func contains(_ id: String) -> Bool { items.contains { $0.id == id } || step(id) != nil }
+
+    // MARK: Untertodos
+
+    private func place(ofStep id: String) -> (Int, Int)? {
+        for (i, project) in items.enumerated() {
+            if let j = project.steps.firstIndex(where: { $0.id == id }) { return (i, j) }
+        }
+        return nil
+    }
+
+    public func step(_ id: String) -> Step? { place(ofStep: id).map { items[$0.0].steps[$0.1] } }
+
+    public func canAddStep(to id: String) -> Bool { items.contains { $0.id == id && $0.steps.count < DayPlan.limit } }
+
+    @discardableResult
+    public mutating func addStep(_ title: String, to id: String) -> Bool {
+        guard canAddStep(to: id), let title = DayPlan.clean(title), let i = items.firstIndex(where: { $0.id == id }) else { return false }
+        items[i].steps.append(Step(title: title))
+        return true
+    }
+
+    @discardableResult
+    public mutating func toggleStep(id: String) -> Bool {
+        guard let (i, j) = place(ofStep: id) else { return false }
+        items[i].steps[j].done.toggle()
+        return true
+    }
+
+    /// Für die Anzeige, wenn Untertodos ausgeschaltet sind. Gespeichert bleiben sie.
+    public var withoutSteps: Projects {
+        var plain = self
+        for i in plain.items.indices { plain.items[i].steps = [] }
+        return plain
+    }
+
+    // MARK: Projekte
 
     @discardableResult
     public mutating func add(_ title: String, on day: String? = nil) -> Bool {
@@ -66,8 +106,12 @@ public struct Projects: Codable, Equatable, Sendable {
 
     @discardableResult
     public mutating func rename(id: String, to title: String) -> Bool {
-        guard let i = items.firstIndex(where: { $0.id == id }), let title = DayPlan.clean(title) else { return false }
-        items[i].title = title
+        guard let title = DayPlan.clean(title) else { return false }
+        if let i = items.firstIndex(where: { $0.id == id }) {
+            items[i].title = title
+        } else if let (i, j) = place(ofStep: id) {
+            items[i].steps[j].title = title
+        } else { return false }
         return true
     }
 
@@ -115,5 +159,8 @@ public struct Projects: Codable, Equatable, Sendable {
         marked.filter { project in !plan.todos.contains { $0.project == project.id } }
     }
 
-    public mutating func remove(id: String) { items.removeAll { $0.id == id } }
+    /// Entfernt ein Projekt samt Untertodos oder ein einzelnes Untertodo.
+    public mutating func remove(id: String) {
+        if let (i, j) = place(ofStep: id) { items[i].steps.remove(at: j) } else { items.removeAll { $0.id == id } }
+    }
 }

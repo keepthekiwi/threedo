@@ -74,6 +74,15 @@ final class Prefs {
         get { d.object(forKey: "showTopics") as? Bool ?? true }
         set { d.set(newValue, forKey: "showTopics") }
     }
+    /// Töne beim Abhaken.
+    var soundOn: Bool {
+        get { d.object(forKey: "soundOn") as? Bool ?? true }
+        set { d.set(newValue, forKey: "soundOn") }
+    }
+    var soundProfile: SoundProfile {
+        get { d.string(forKey: "soundProfile").flatMap(SoundProfile.init) ?? .glow }
+        set { d.set(newValue.rawValue, forKey: "soundProfile") }
+    }
     /// Wo das Widget eines Themas steht.
     func topicTopLeft(_ id: String) -> NSPoint? { point("topic-\(id)-") }
     func setTopicTopLeft(_ id: String, _ p: NSPoint?) { setPoint("topic-\(id)-", p) }
