@@ -5,7 +5,7 @@
 #   scripts/build-app.sh test     -> build/ThreeDoTest.app (separate identifier, saves nothing)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="1.6.1"
+VERSION="1.6.2"
 FLAGS=(-c release --product ThreeDo)
 
 case "${1:-prod}" in
