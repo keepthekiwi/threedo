@@ -69,6 +69,14 @@ final class Prefs {
         get { d.object(forKey: "showSteps") as? Bool ?? true }
         set { d.set(newValue, forKey: "showSteps") }
     }
+    /// Themen-Widgets und der (+)-Knopf neben dem Zahnrad. Ausgeschaltet bleiben vorhandene Themen gespeichert.
+    var showTopics: Bool {
+        get { d.object(forKey: "showTopics") as? Bool ?? true }
+        set { d.set(newValue, forKey: "showTopics") }
+    }
+    /// Wo das Widget eines Themas steht.
+    func topicTopLeft(_ id: String) -> NSPoint? { point("topic-\(id)-") }
+    func setTopicTopLeft(_ id: String, _ p: NSPoint?) { setPoint("topic-\(id)-", p) }
     /// Fragen über der leeren Liste. Eine leere Auswahl zeigt keine.
     var questions: [String] {
         get { d.stringArray(forKey: "questions") ?? Questions.standard() }

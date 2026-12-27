@@ -12,16 +12,17 @@ Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren
 
 - Du planst drei Todos am Tag. Keine Einstellung hebt diese Grenze auf.
 - Eins erledigt? Dann ist Platz für genau ein neues. Es steht als Zusatz darunter.
-- Um Mitternacht beginnt die Liste leer. Was offen blieb, wartet unter „Vortage“.
+- Um Mitternacht beginnt die Liste leer, nur was im Fokus ist, bleibt stehen. Was sonst offen blieb, wartet unter „Vortage“.
 
 ## Was es kann
 
-- **Dreiecke oben am Bildschirm**, neben der Kamera: Blau ist offen, Grün ist erledigt. Fährst du mit der Maus hin, klappt die Liste auf. Klick auf den Kreis hakt ab, Klick auf den Text bearbeitet, Ziehen sortiert um.
-- **Untertodos:** Jedes der drei kann bis zu drei kleine Schritte haben. Fahr über das Todo und klick auf das kleine Dreieck rechts. Zu sehen sind sie nur, solange die Maus dort ist, sein Dreieck oben besteht dann aus drei kleinen. In den Einstellungen abschaltbar.
-- **Fokus:** Ein Rechtsklick auf den Kreis färbt ihn lila, ein zweiter heftet das Todo unter die Dreiecke, ein dritter schaltet den Fokus wieder aus.
+- **Dreiecke oben am Bildschirm**, neben der Kamera: Ein grauer Rahmen ist noch frei, ein blauer ist offen, grün gefüllt ist erledigt. Fährst du mit der Maus hin, klappt die Liste auf. Klick auf den Kreis hakt ab, Klick auf den Text bearbeitet, Ziehen sortiert um.
+- **Untertodos:** Jedes der drei kann bis zu drei kleine Schritte haben. Fahr über das Todo und klick auf das kleine Dreieck rechts. Zu sehen sind sie nur, solange die Maus dort ist, jeder Schritt ist eine Seite seines Dreiecks, pink für offen, grün für erledigt. In den Einstellungen abschaltbar.
+- **Fokus:** Ein Rechtsklick auf den Kreis färbt ihn lila, ein zweiter heftet das Todo unter die Dreiecke, ein dritter schaltet den Fokus wieder aus. Das geht auch beim Dreieck eines Untertodos. Was im Fokus ist, steht am nächsten Tag wieder in der Liste.
 - **„Fokus?“:** Nach 45 bis 90 Minuten schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es. Klickst du die Frage weg, schaut es nach 40 bis 60 Minuten wieder nach. Die Zeiten kannst du ändern oder die Frage abschalten.
 - **Rückblick:** die letzten sieben Tage als Liste, oder Woche, Monat, Quartal und Jahr als Dreiecke. Später Erledigtes kannst du nachtragen, es wird lila.
 - **Projekte & Next:** eine Liste für das, was als Nächstes kommt. Abhaken kann man dort nichts. Bis zu drei Projekte lassen sich mit Rechtsklick markieren: Sie werden lila, rücken nach oben und stehen an jedem neuen Tag auf deinen freien Todo-Plätzen.
+- **Themen-Widgets:** Das (+) neben dem Zahnrad legt ein eigenes Widget für ein Thema an. Gib ihm eine Überschrift und trag Projekte ein. Sie sehen aus wie unter „Projekte & Next“, kommen aber nicht auf deine Todo-Plätze. In den Einstellungen abschaltbar.
 - **Zwei Schreibtisch-Widgets**, verschiebbar und abschaltbar.
 - **Fragen** über der leeren Liste helfen beim Auswählen. Du kannst eigene ergänzen und jede entfernen.
 - **Englisch und Deutsch**, umschaltbar in den Einstellungen. Beim ersten Start ist es Englisch.

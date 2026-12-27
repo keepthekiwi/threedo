@@ -45,10 +45,13 @@ public struct PastTodo: Equatable, Sendable {
 
 extension History {
     /// Offen Gebliebenes vor `today`, der jüngste Tag zuerst. In `keeping` stehen gerade nachgetragene, die noch zu sehen
-    /// bleiben, damit sich ein Fehlklick zurücknehmen lässt.
-    public func leftOpen(before today: String, keeping: Set<String> = []) -> [PastTodo] {
-        days.reversed().filter { $0.day < today }.flatMap { day in
-            (day.base + day.extras).filter { !$0.done || ($0.late && keeping.contains($0.id)) }.map { PastTodo(day: day.day, todo: $0) }
+    /// bleiben, damit sich ein Fehlklick zurücknehmen lässt. Ein Todo im Fokus steht an mehreren Tagen mit derselben Kennung:
+    /// Es zählt nur sein jüngster Tag, und gar nicht, solange es heute in der Liste steht (`current`).
+    public func leftOpen(before today: String, keeping: Set<String> = [], current: Set<String> = []) -> [PastTodo] {
+        var seen = current
+        return days.reversed().filter { $0.day < today }.flatMap { day in
+            (day.base + day.extras).filter { seen.insert($0.id).inserted }
+                .filter { !$0.done || ($0.late && keeping.contains($0.id)) }.map { PastTodo(day: day.day, todo: $0) }
         }
     }
 }

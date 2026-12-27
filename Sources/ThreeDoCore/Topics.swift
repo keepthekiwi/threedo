@@ -1,0 +1,86 @@
+import Foundation
+
+public typealias TopicsFile = JSONFile<Topics>
+
+/// Ein Thema mit eigenem Widget auf dem Schreibtisch: eine Überschrift, darunter Projekte wie in "Projekte & Next".
+public struct Topic: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public internal(set) var title: String
+    public internal(set) var projects: Projects
+
+    public init(id: String = UUID().uuidString, title: String = "", projects: Projects = Projects()) {
+        self.id = id
+        self.title = title
+        self.projects = projects
+    }
+
+    /// Gerade angelegt und noch ohne jeden Inhalt.
+    public var isEmpty: Bool { title.isEmpty && projects.items.isEmpty }
+}
+
+/// Alle Themen. Ihre Projekte bleiben unter sich: Markierte stehen dort oben, werden aber nicht als Todo vorgeschlagen.
+public struct Topics: Codable, Equatable, Sendable {
+    public private(set) var items: [Topic]
+
+    public init(_ items: [Topic] = []) { self.items = items }
+
+    public func contains(_ id: String) -> Bool { items.contains { $0.id == id } }
+
+    /// Das Thema, zu dem dieses Projekt gehört.
+    public func owner(of project: String) -> String? { items.first { $0.projects.contains(project) }?.id }
+
+    /// Legt ein leeres Thema an und gibt seine Kennung zurück.
+    public mutating func add() -> String {
+        let topic = Topic()
+        items.append(topic)
+        return topic.id
+    }
+
+    /// Gibt einem Thema oder einem seiner Projekte einen neuen Text.
+    @discardableResult
+    public mutating func rename(id: String, to title: String) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return change(project: id) { $0.rename(id: id, to: title) } }
+        guard let title = DayPlan.clean(title) else { return false }
+        items[i].title = title
+        return true
+    }
+
+    @discardableResult
+    public mutating func addProject(_ title: String, to topic: String, on day: String? = nil) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == topic }) else { return false }
+        return items[i].projects.add(title, on: day)
+    }
+
+    /// Entfernt ein Thema samt Projekten oder ein einzelnes Projekt.
+    @discardableResult
+    public mutating func remove(id: String) -> Bool {
+        guard contains(id) else {
+            return change(project: id) {
+                $0.remove(id: id)
+                return true
+            }
+        }
+        items.removeAll { $0.id == id }
+        return true
+    }
+
+    /// Ändert die Liste, in der dieses Projekt steht. `false`, wenn es keine gibt oder sich nichts geändert hat.
+    @discardableResult
+    public mutating func change(project id: String, _ body: (inout Projects) -> Bool) -> Bool {
+        guard let i = items.firstIndex(where: { $0.projects.contains(id) }) else { return false }
+        return body(&items[i].projects)
+    }
+
+    /// Bringt in jedem Thema die markierten nach oben. Gibt zurück, ob sich etwas geändert hat.
+    public mutating func groupMarked() -> Bool {
+        var changed = false
+        for i in items.indices where items[i].projects.groupMarked() { changed = true }
+        return changed
+    }
+
+    /// Dieselben Themen ohne Markierungen, für die Anzeige bei ausgeschalteter Funktion.
+    public var unmarked: Topics { Topics(items.map { Topic(id: $0.id, title: $0.title, projects: $0.projects.unmarked) }) }
+
+    /// Ohne angefangene Themen, in die nie etwas eingetragen wurde.
+    public var withoutEmpty: Topics { Topics(items.filter { !$0.isEmpty }) }
+}

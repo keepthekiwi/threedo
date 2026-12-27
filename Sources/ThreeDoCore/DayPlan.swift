@@ -5,11 +5,23 @@ public struct Step: Codable, Equatable, Sendable, Identifiable {
     public let id: String
     public var title: String
     public var done: Bool
+    /// Fokus wie bei einem Todo: 0 keiner, 1 lila, 2 lila und dauerhaft unter den Dreiecken zu lesen.
+    public var mark = 0
 
     public init(id: String = UUID().uuidString, title: String, done: Bool = false) {
         self.id = id
         self.title = title
         self.done = done
+    }
+
+    /// Ältere Dateien kennen `mark` noch nicht.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        done = try c.decode(Bool.self, forKey: .done)
+        let mark = try c.decodeIfPresent(Int.self, forKey: .mark) ?? 0
+        self.mark = (0...2).contains(mark) ? mark : 0
     }
 }
 
@@ -51,6 +63,11 @@ public struct Todo: Codable, Equatable, Sendable, Identifiable {
         project = try c.decodeIfPresent(String.self, forKey: .project)
         steps = Array(try c.decodeIfPresent([Step].self, forKey: .steps)?.prefix(DayPlan.limit) ?? [])
     }
+
+    /// Offen und im Fokus, es selbst oder eines seiner offenen Untertodos. Dann bleibt es auch am nächsten Tag stehen.
+    public var isFocused: Bool { focus(atLeast: 1) }
+    fileprivate var isPinned: Bool { focus(atLeast: 2) }
+    private func focus(atLeast level: Int) -> Bool { !done && (mark >= level || steps.contains { !$0.done && $0.mark >= level }) }
 }
 
 /// Der Plan eines Tages mit der harten Regel: drei Todos. Erst wenn eines abgehakt ist, ist wieder Platz für genau ein
@@ -105,22 +122,41 @@ public struct DayPlan: Codable, Equatable, Sendable {
         todos[i].done.toggle()
         todos[i].late = false
         todos[i].mark = 0
+        for j in todos[i].steps.indices { todos[i].steps[j].mark = 0 }
         return true
     }
 
-    /// Schaltet den Fokus eines offenen Todos weiter: keiner, lila, angeheftet, keiner. Angeheftet ist höchstens eines,
+    /// Schaltet den Fokus eines offenen Todos oder Untertodos weiter: keiner, lila, angeheftet, keiner. Angeheftet ist höchstens eines,
     /// ein bisher angeheftetes bleibt lila.
     @discardableResult
     public mutating func cycleMark(id: String) -> Bool {
-        guard let i = todos.firstIndex(where: { $0.id == id }), !todos[i].done else { return false }
-        let next = (todos[i].mark + 1) % 3
-        if next == 2 { for j in todos.indices where todos[j].mark == 2 { todos[j].mark = 1 } }
-        todos[i].mark = next
+        if let i = todos.firstIndex(where: { $0.id == id }), !todos[i].done {
+            let next = (todos[i].mark + 1) % 3
+            if next == 2 { unpin() }
+            todos[i].mark = next
+        } else if let (i, j) = place(ofStep: id), !todos[i].done, !todos[i].steps[j].done {
+            let next = (todos[i].steps[j].mark + 1) % 3
+            if next == 2 { unpin() }
+            todos[i].steps[j].mark = next
+        } else { return false }
         return true
     }
 
-    /// Das Todo, das unter den Dreiecken steht.
-    public var pinned: Todo? { todos.first { $0.mark == 2 && !$0.done } }
+    private mutating func unpin() {
+        for i in todos.indices {
+            if todos[i].mark == 2 { todos[i].mark = 1 }
+            for j in todos[i].steps.indices where todos[i].steps[j].mark == 2 { todos[i].steps[j].mark = 1 }
+        }
+    }
+
+    /// Das Todo oder Untertodo, das unter den Dreiecken steht.
+    public var pinned: (id: String, title: String)? {
+        for todo in todos where !todo.done {
+            if todo.mark == 2 { return (todo.id, todo.title) }
+            if let step = todo.steps.first(where: { $0.mark == 2 && !$0.done }) { return (step.id, step.title) }
+        }
+        return nil
+    }
 
     /// Für vergangene Tage: hakt ein offenes Todo nachträglich ab oder nimmt das zurück. Was am Tag selbst erledigt
     /// wurde, bleibt unverändert.
@@ -149,6 +185,7 @@ public struct DayPlan: Codable, Equatable, Sendable {
     public mutating func toggleStep(id: String) -> Bool {
         guard let (i, j) = place(ofStep: id) else { return false }
         todos[i].steps[j].done.toggle()
+        todos[i].steps[j].mark = 0
         return true
     }
 
@@ -194,12 +231,17 @@ public struct DayPlan: Codable, Equatable, Sendable {
         if let (i, j) = place(ofStep: id) { todos[i].steps.remove(at: j) } else { todos.removeAll { $0.id == id } }
     }
 
-    /// Neuer Tag: Er beginnt leer, auch Offenes kommt nicht mit.
+    /// Neuer Tag: Nur was offen und im Fokus ist, kommt mit, samt Untertodos und derselben Kennung. Alles andere bleibt zurück.
+    /// Mehr als drei sind es nie. Ein Zusatz rückt dabei zu den drei des Tages auf.
     @discardableResult
     public mutating func roll(to newDay: String) -> Bool {
         guard newDay != day else { return false }
         day = newDay
-        todos.removeAll()
+        var kept = (base + extras).filter(\.isFocused)
+        // Das angeheftete ist in jedem Fall dabei.
+        while kept.count > Self.limit, let i = kept.lastIndex(where: { !$0.isPinned }) { kept.remove(at: i) }
+        for i in kept.indices { kept[i].extra = false }
+        todos = kept
         return true
     }
 

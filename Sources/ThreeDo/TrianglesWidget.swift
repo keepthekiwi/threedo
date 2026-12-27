@@ -29,6 +29,7 @@ final class TrianglesView: NSView {
         mosaic.maxSide = 26
         mosaic.emptyText = L("Still empty", "Noch leer")
         mosaic.isPassive = true
+        mosaic.showsSides = true
         mosaic.onHover = { [weak self] _ in self?.needsDisplay = true }
         addSubview(mosaic)
         addSubview(choice)
@@ -64,10 +65,11 @@ final class TrianglesView: NSView {
         shape.lineWidth = 1
         shape.stroke()
         let line = NSRect(x: 16, y: 13, width: bounds.width - 32, height: 18)
-        // Beim Überfahren steht oben das Todo, sonst der Zeitraum mit der Zahl der erledigten.
+        // Beim Überfahren steht oben das Todo und darunter das Untertodo der Seite, auf der die Maus steht. Sonst steht dort der Zeitraum mit der Zahl der erledigten.
         if let i = mosaic.hovered, mosaic.items.indices.contains(i) {
             let item = mosaic.items[i]
             Draw.text(item.todo.title, in: line, font: Theme.font(12, .semibold), color: Theme.textPrimary)
+            if let (side, step) = mosaic.hoveredStep { return Draw.step(step, side: side, in: line.offsetBy(dx: 0, dy: 16)) }
             Draw.text(Days.short(item.day), in: line.offsetBy(dx: 0, dy: 15), font: Theme.font(10), color: Theme.textSecondary)
         } else {
             Draw.text(period.label, in: line, font: Theme.font(12, .semibold), color: Theme.textSecondary)
@@ -116,6 +118,8 @@ final class TrianglesController: NSObject {
         didSet { if enabled != oldValue { enabled ? show() : hide() } }
     }
 
+    var frame: NSRect? { panel?.frame }
+
     /// Im Speicher bleiben nur die Todos des gewählten Zeitraums.
     func refresh() {
         guard let view, let (saved, today) = source?() else { return }
@@ -142,6 +146,9 @@ final class TrianglesController: NSObject {
         view.toolMenu.onHistory = view.onOpen
         view.toolMenu.onSettings = { [weak self, weak panel] in
             if let panel { self?.actions?.openSettings(below: panel.frame) }
+        }
+        view.toolMenu.onTopic = { [weak self, weak panel] in
+            if let panel { self?.actions?.addTopic(near: panel.frame) }
         }
         view.toolMenu.onQuit = { [weak self] in self?.actions?.quit() }
         if CommandLine.arguments.contains("--widget-oben") { panel.level = .floating }

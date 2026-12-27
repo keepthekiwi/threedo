@@ -26,6 +26,9 @@ public enum ListItem: Equatable, Sendable {
     /// Zeile zum Hinzufügen eines Projekts. Bei einer langen Liste mit der Zahl der Projekte über und unter dem Ausschnitt.
     case addProject(above: Int, below: Int)
 
+    /// Überschrift eines Themas, darüber für einen Moment ein Hinweis. Ein Klick bearbeitet sie.
+    case title(String, hint: String?)
+
     /// Trennlinie mit der Kalenderwoche.
     case week(String)
     case past(PastTodo)
@@ -85,6 +88,11 @@ public enum ListItem: Equatable, Sendable {
         rows.append(.addProject(above: first, below: all.count - first - shown.count))
         if all.count > visibleProjects { rows.append(.all(count: all.count, shown: fitting != nil)) }
         return [heading] + rows
+    }
+
+    /// Ein Thema: seine Überschrift, darunter die Projekte wie in "Projekte & Next", immer aufgeklappt.
+    public static func items(for topic: Topic, hint: String? = nil, offset: Int, all fitting: Int? = nil) -> [ListItem] {
+        [.title(topic.title, hint: hint)] + items(for: topic.projects, open: true, offset: offset, all: fitting).dropFirst()
     }
 
     /// Mehr Zusätze zeigt die Liste nicht auf einmal, damit sie auch an langen Tagen kurz bleibt.
@@ -156,11 +164,11 @@ public enum Slot: Equatable, Sendable {
         return (done >= 3 ? [.trio] : []) + single.map { $0.done ? .done : $0.mark > 0 ? .focus : .open }
     }
 
-    /// Die drei kleinen Dreiecke, aus denen sich ein offenes Todo mit Untertodos zusammensetzt. Ohne Untertodos oder
-    /// abgehakt ist es ein ganzes: dann leer.
-    public static func steps(of todo: Todo) -> [Slot] {
+    /// Die drei Seiten im Dreieck eines offenen Todos mit Untertodos. Ohne Untertodos oder
+    /// abgehakt ist es ein ganzes: dann leer. `focus`: Auch zeigen, welche im Fokus sind.
+    public static func steps(of todo: Todo, focus: Bool = true) -> [Slot] {
         guard !todo.done, !todo.steps.isEmpty else { return [] }
-        let slots = todo.steps.prefix(DayPlan.limit).map { $0.done ? Slot.done : todo.mark > 0 ? .focus : .open }
+        let slots = todo.steps.prefix(DayPlan.limit).map { $0.done ? Slot.done : focus && $0.mark > 0 ? .focus : .open }
         return slots + Array(repeating: .free, count: DayPlan.limit - slots.count)
     }
 

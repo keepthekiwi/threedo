@@ -134,6 +134,16 @@ final class IslandView: NSView {
     var onLayout: (() -> Void)?
     var onSettings: (() -> Void)?
     var onHistory: (() -> Void)?
+    var onTopic: (() -> Void)?
+    /// Der (+)-Knopf für ein neues Themen-Widget steht links neben den anderen Knöpfen.
+    var offersTopics = false {
+        didSet {
+            guard offersTopics != oldValue else { return }
+            plus.isHidden = !offersTopics
+            list.cornerRoom = offersTopics ? 118 : 82
+            sync()
+        }
+    }
     let toolMenu = ToolMenu()
     /// Nur für Prüfungen ("--ohne-maus"): nicht aufklappen, wenn die Maus darübersteht.
     var ignoresHover = false
@@ -149,6 +159,7 @@ final class IslandView: NSView {
     private let badge = BadgeView(frame: .zero)
     private let gear = FooterIcon(symbol: "gearshape")
     private let past = FooterIcon(symbol: "calendar")
+    private let plus = FooterIcon(symbol: "plus")
     private let header = TextStripView(frame: .zero)
     private let fillLayer = CAShapeLayer()
     private let edgeLayer = CAShapeLayer()
@@ -200,8 +211,9 @@ final class IslandView: NSView {
             l.zPosition = -1
             layer?.addSublayer(l)
         }
-        for v in [header, list, past, gear] { content.addSubview(v) }
+        for v in [header, list, plus, past, gear] { content.addSubview(v) }
         list.cornerRoom = 82
+        plus.isHidden = true
         list.hidesLower = !Self.showsLowerForTesting
         content.isHidden = true
         addSubview(content)
@@ -262,6 +274,8 @@ final class IslandView: NSView {
 
     /// Links neben dem Zahnrad: der Rückblick.
     private var pastRect: NSRect { gearRect.offsetBy(dx: -36, dy: 0) }
+    /// Links daneben: ein neues Themen-Widget.
+    private var plusRect: NSRect { pastRect.offsetBy(dx: -36, dy: 0) }
 
     // MARK: Aufbau
 
@@ -285,9 +299,10 @@ final class IslandView: NSView {
         if lower {
             gear.frame = gearRect
             past.frame = pastRect
+            plus.frame = plusRect
         }
         // Die Knöpfe gehören zum unteren Teil und blenden mit ihm ein und aus.
-        for button in [past, gear] where button.alphaValue != (lower ? 1 : 0) {
+        for button in [plus, past, gear] where button.alphaValue != (lower ? 1 : 0) {
             let from = button.layer?.presentation()?.opacity ?? Float(button.alphaValue)
             button.alphaValue = lower ? 1 : 0
             if let l = button.layer, expanded, animated { animate(l, "opacity", from: from, to: Float(lower ? 1 : 0), duration: 0.22 * slowdown, curve: CAMediaTimingFunction(name: .easeOut)) }
@@ -398,7 +413,7 @@ final class IslandView: NSView {
 
     /// Die offene Liste ist länger geworden. Kleiner wird sie nur, wenn die Projekte zuklappen.
     private func refit(shrink: Bool = false) {
-        let before = shownHeight, buttons = [past, gear], places = buttons.map(\.frame.origin.y), wereBelow = shownBelow
+        let before = shownHeight, buttons = [plus, past, gear], places = buttons.map(\.frame.origin.y), wereBelow = shownBelow
         shownBelow = buttonsBelow
         floor = shrink ? contentHeight : max(floor, contentHeight)
         shownHeight = openHeight
@@ -483,6 +498,8 @@ final class IslandView: NSView {
             onSettings?()
         } else if pastRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) {
             onHistory?()
+        } else if offersTopics, plusRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) {
+            onTopic?()
         }
     }
 
@@ -561,6 +578,7 @@ final class IslandView: NSView {
 
     /// Mitte des Zahnrads in Fensterkoordinaten, nur für Prüfungen.
     var gearPointForTesting: NSPoint { convert(NSPoint(x: gearRect.midX, y: gearRect.midY), to: nil) }
+    var plusPointForTesting: NSPoint { convert(NSPoint(x: plusRect.midX, y: plusRect.midY), to: nil) }
     var pastPointForTesting: NSPoint { convert(NSPoint(x: pastRect.midX, y: pastRect.midY), to: nil) }
 }
 
@@ -597,6 +615,9 @@ final class IslandController {
     var asksFocus = false {
         didSet { for e in entries { e.view.asksFocus = asksFocus } }
     }
+    var offersTopics = false {
+        didSet { for e in entries { e.view.offersTopics = offersTopics } }
+    }
     var enabled = false {
         didSet { if enabled != oldValue { rebuild() } }
     }
@@ -625,6 +646,7 @@ final class IslandController {
                                   behavior: [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle])
             let view = IslandView(geometry: .of(screen))
             view.plan = plan
+            view.offersTopics = offersTopics
             view.list.actions = actions
             view.list.question = question
             view.list.projects = projects
@@ -635,9 +657,13 @@ final class IslandController {
             view.onHistory = { [weak self, weak panel] in
                 if let panel { self?.actions?.openHistory(near: panel.frame) }
             }
+            view.onTopic = { [weak self, weak panel] in
+                if let panel { self?.actions?.addTopic(near: panel.frame) }
+            }
             view.onFocusAnswer = { [weak self] in self?.actions?.answerFocus() }
             view.toolMenu.onSettings = view.onSettings
             view.toolMenu.onHistory = view.onHistory
+            view.toolMenu.onTopic = view.onTopic
             view.toolMenu.onQuit = { [weak self] in self?.actions?.quit() }
             if CommandLine.arguments.contains("--ohne-maus") {
                 panel.ignoresMouseEvents = true

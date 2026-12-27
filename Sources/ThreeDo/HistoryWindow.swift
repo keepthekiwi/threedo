@@ -235,6 +235,21 @@ final class MosaicView: NSView {
             onHover?(hovered.map { items[$0] })
         }
     }
+    /// Die Seite des Dreiecks, der die Maus am nächsten ist, in der Reihenfolge der Untertodos: links, rechts, Grundseite.
+    private var side: Int? {
+        didSet {
+            guard side != oldValue, showsSides else { return }
+            needsDisplay = true
+            onHover?(hovered.map { items[$0] })
+        }
+    }
+    /// Zeigt beim Überfahren das Untertodo der Seite statt nur das Todo.
+    var showsSides = false
+    /// Das Untertodo, auf dessen Seite die Maus steht.
+    var hoveredStep: (side: Int, step: Step)? {
+        guard showsSides, let hovered, let side, items[hovered].todo.steps.indices.contains(side) else { return nil }
+        return (side, items[hovered].todo.steps[side])
+    }
     var onHover: ((Item?) -> Void)?
     var onToggle: ((String, String) -> Void)?
     var maxSide: CGFloat = 52
@@ -244,7 +259,8 @@ final class MosaicView: NSView {
     var mosaic: Mosaic { Mosaic(count: items.count, in: bounds.size, maxSide: maxSide) }
 
     static func items(_ days: [DayPlan]) -> [Item] {
-        days.flatMap { day in (day.base + day.extras).map { Item(day: day.day, todo: $0) } }
+        // Ausgeschaltet bleiben Untertodos auch hier weg.
+        (Prefs.shared.showSteps ? days : days.map(\.withoutSteps)).flatMap { day in (day.base + day.extras).map { Item(day: day.day, todo: $0) } }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { isPassive ? nil : super.hitTest(point) }
@@ -259,8 +275,21 @@ final class MosaicView: NSView {
 
     override var isFlipped: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseMoved(with event: NSEvent) { hovered = mosaic.index(at: convert(event.locationInWindow, from: nil)) }
-    override func mouseExited(with event: NSEvent) { hovered = nil }
+    override func mouseMoved(with event: NSEvent) { hover(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { hover(at: nil) }
+
+    private func hover(at p: CGPoint?) {
+        let i = p.flatMap { mosaic.index(at: $0) }
+        hovered = i
+        guard let p, let i else { return side = nil }
+        let c = mosaic.corners(i)
+        func distance(_ k: Int) -> CGFloat {
+            let a = c[k], b = c[(k + 1) % 3]
+            return abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x))
+        }
+        side = (0..<3).min { distance($0) < distance($1) }
+    }
+
     override func mouseDown(with event: NSEvent) {
         // Zwischen den Dreiecken lässt sich das Fenster ziehen.
         if mosaic.index(at: convert(event.locationInWindow, from: nil)) == nil { super.mouseDown(with: event) }
@@ -284,16 +313,28 @@ final class MosaicView: NSView {
                 // Dünner als die Linie der gefüllten, aber außen gleich groß: Die Ecken rücken um den Unterschied nach außen.
                 let thin = max(0.7, m.line * 0.5), c = CGPoint(x: (corners[0].x + corners[1].x + corners[2].x) / 3, y: (corners[0].y + corners[1].y + corners[2].y) / 3)
                 let grow = 1 + (m.line - thin) / 2 / (abs(corners[2].x - corners[0].x) * 0.2887)
-                Draw.shape(corners.map { CGPoint(x: c.x + ($0.x - c.x) * grow, y: c.y + ($0.y - c.y) * grow) }, shade, filled: false, line: thin)
+                // Lila heißt hier nachgetragen, deshalb zeigt der Rückblick keinen Fokus.
+                let steps = Slot.steps(of: item.todo, focus: false), outer = corners.map { CGPoint(x: c.x + ($0.x - c.x) * grow, y: c.y + ($0.y - c.y) * grow) }
+                if !steps.isEmpty { Draw.frame(steps, outer, free: shade, line: thin, alpha: shade.alphaComponent) }
+                // Der blaue Rahmen bleibt auch, wenn alle Untertodos erledigt sind: Gezählt wird das Todo erst, wenn es abgehakt ist.
+                if steps.isEmpty || Draw.allDone(steps) { Draw.shape(outer, shade, filled: false, line: thin) }
             }
         }
-        if let h = hovered { Draw.shape(items[h].todo.extra ? m.smallCorners(h) : m.corners(h), Theme.textPrimary, filled: false, line: max(1.5, m.line)) }
+        if let h = hovered, let (side, _) = hoveredStep {
+            // Nur die Seite des Untertodos tritt hervor, die Farben der anderen bleiben zu sehen.
+            Draw.edge(side, of: m.corners(h), Theme.textPrimary, line: max(2.5, m.line * 1.5))
+        } else if let h = hovered { Draw.shape(items[h].todo.extra ? m.smallCorners(h) : m.corners(h), Theme.textPrimary, filled: false, line: max(1.5, m.line)) }
     }
 
     /// Nur für Prüfungen: Mitte eines Dreiecks in Fensterkoordinaten.
     func centerForTesting(_ i: Int) -> NSPoint {
         let c = mosaic.corners(i)
         return convert(NSPoint(x: (c[0].x + c[1].x + c[2].x) / 3, y: (c[0].y + c[1].y + c[2].y) / 3), to: nil)
+    }
+    /// Die Maus steht innen kurz vor der Mitte einer Seite.
+    func hoverForTesting(_ i: Int, side k: Int) {
+        let c = mosaic.corners(i), a = c[k], b = c[(k + 1) % 3], o = c[(k + 2) % 3]
+        hover(at: CGPoint(x: (a.x + b.x) / 2 * 0.9 + o.x * 0.1, y: (a.y + b.y) / 2 * 0.9 + o.y * 0.1))
     }
     func hoverForTesting(_ i: Int?) { hovered = i.map { min($0, items.count - 1) } }
 }
