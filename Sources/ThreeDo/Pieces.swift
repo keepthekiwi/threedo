@@ -396,9 +396,10 @@ final class ItemView: PieceView {
             Draw.symbol(shown ? "chevron.up" : "chevron.down", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: color)
             Draw.text(text, in: title, font: font, color: color)
         case .addProject(let above, let below):
-            Draw.symbol("plus", in: NSRect(x: titleX - 2, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
-            // Das Zeichen genügt, die ganze Zeile lässt sich anklicken.
+            // Das Eingabefeld beginnt genau dort, wo das Zeichen steht.
             guard !editing else { return }
+            // Das Zeichen genügt, die ganze Zeile lässt sich anklicken.
+            Draw.symbol("plus", in: NSRect(x: titleX - 2, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
             let more = [above > 0 ? "↑ \(above)" : nil, below > 0 ? "↓ \(below)" : nil].compactMap { $0 }.joined(separator: "   ")
             if !more.isEmpty { Draw.text(more, in: title, font: Theme.font(11), color: Theme.textSecondary, alignment: .right) }
         case .past(let past):
