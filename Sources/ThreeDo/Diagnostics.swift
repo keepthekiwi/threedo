@@ -587,6 +587,12 @@ extension AppDelegate {
             let r = list.rects()[i]
             guard let window = list.window, let e = NSEvent.mouseEvent(with: .rightMouseDown, location: list.convert(NSPoint(x: r.midX, y: r.midY), to: nil), modifierFlags: [],
                                                                        timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            // Öffnet der Klick ein Menü, wartet die App darin auf jemanden. Hier schließt es sich gleich wieder.
+            let closer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+                nonisolated(unsafe) let menu = note.object as? NSMenu
+                RunLoop.main.perform(inModes: [.eventTracking, .common]) { MainActor.assumeIsolated { menu?.cancelTrackingWithoutAnimation() } }
+            }
+            defer { NotificationCenter.default.removeObserver(closer) }
             window.sendEvent(e)
         }
         func suggested(_ list: TodoListView) -> [String] { list.shownForTesting.compactMap { if case .suggestion(let p) = $0 { p.title } else { nil } } }
@@ -1381,6 +1387,15 @@ extension AppDelegate {
             settings.onChange?()
             let off = colors()
             check(on == "gpg" && off == "bbb", "Dreiecke-Widget: Untertodos färben ihre Seite, offen pink und erledigt grün, ausgeschaltet nicht (\(on), \(off))")
+            Prefs.shared.showSteps = true
+            replaceForTesting(DayPlan(day: plan.day, todos: plan.todos.map { todo in
+                var todo = todo
+                if todo.id == id { todo.steps = (1...3).map { Step(title: "\($0)", done: true) } }
+                return todo
+            }))
+            let all = colors()
+            check(all == "ggg" && fillsOnlyDone(mini.mosaic), "Dreiecke-Widget: Sind nur die Untertodos erledigt, bleibt das Dreieck ein Rahmen (\(all))")
+            Prefs.shared.showSteps = false
             replaceForTesting(Self.plan(["a", "b", "c"], done: [1]))
         }
         click(mini, NSPoint(x: 85, y: 80))

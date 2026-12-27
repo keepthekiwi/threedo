@@ -139,9 +139,8 @@ enum Draw {
 
     /// Ein offenes Todo mit Untertodos: ein Rahmen, bei dem jede Seite für eines steht, pink offen, lila im Fokus und grün erledigt. Das erste
     /// ist die linke Seite, das zweite die rechte, das dritte die Grundseite. Seiten ohne Untertodo bekommen die Farbe `free`.
-    /// Sind alle angelegten erledigt, ist das Dreieck gefüllt.
+    /// Gefüllt ist es auch dann nicht, wenn alle erledigt sind: Das ist es erst, wenn das Todo selbst abgehakt ist.
     static func frame(_ slots: [Slot], _ points: [CGPoint], free: NSColor, line: CGFloat, alpha: CGFloat = 1) {
-        if allDone(slots) { return shape(points, Theme.done.withAlphaComponent(alpha), line: line) }
         func sides(_ color: NSColor, _ belongs: (Slot) -> Bool) {
             let sides = (0..<3).filter { belongs(slots.indices.contains($0) ? slots[$0] : .free) }
             within(sides, of: points) { shape(points, color, filled: false, line: line) }
@@ -151,8 +150,6 @@ enum Draw {
         sides(Theme.late.withAlphaComponent(alpha)) { $0 == .focus }
         sides(Theme.done.withAlphaComponent(alpha)) { $0 == .done }
     }
-
-    static func allDone(_ slots: [Slot]) -> Bool { !slots.contains { $0 == .open || $0 == .focus } }
 
     /// Zeichnet nur an diesen Seiten. Die Grenze läuft von der Mitte durch die Ecken, so treffen sich zwei Farben genau dort.
     private static func within(_ sides: [Int], of points: [CGPoint], draw: () -> Void) {
