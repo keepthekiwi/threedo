@@ -5,7 +5,7 @@ public enum SoundProfile: String, CaseIterable, Sendable {
     case glow, updraft, shimmer, wave, pulse
 }
 
-/// Wann im Finale die fünf Reihen des großen Dreiecks landen und wann es aufleuchtet, in Sekunden nach dem Haken.
+/// Wann im Finale die fünf Reihen des großen Dreiecks landen und wann es aufleuchtet, in Sekunden nach dem Klick.
 public struct FinaleTiming: Sendable {
     public let rows: [Double]
     public let glow: Double
@@ -152,12 +152,42 @@ extension SoundProfile {
     fileprivate func frequency(_ pitch: Double) -> Double { root * pow(2, pitch / 12) }
 }
 
+/// Werte eines Kanals in eigenem Speicher direkt vom System. Ein gewöhnliches Array käme nach dem Freigeben als Reserve
+/// in der App zu liegen: gemessen rund 7 MB für die drei Töne.
+public final class Samples: RandomAccessCollection, MutableCollection, @unchecked Sendable {
+    private let base: UnsafeMutablePointer<Float>, bytes: Int
+    public private(set) var count: Int
+    public var startIndex: Int { 0 }
+    public var endIndex: Int { count }
+
+    /// Alles null.
+    init(count: Int) {
+        self.count = count
+        bytes = Swift.max(count, 1) * MemoryLayout<Float>.stride
+        base = Samples.pages(bytes).bindMemory(to: Float.self, capacity: Swift.max(count, 1))
+    }
+
+    deinit { munmap(base, bytes) }
+
+    public subscript(i: Int) -> Float {
+        get { precondition(i >= 0 && i < count); return base[i] }
+        set { precondition(i >= 0 && i < count); base[i] = newValue }
+    }
+
+    func shorten(to count: Int) { self.count = Swift.min(self.count, count) }
+
+    static func pages(_ bytes: Int) -> UnsafeMutableRawPointer {
+        guard let p = mmap(nil, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0), p != MAP_FAILED else { fatalError("Kein Speicher für den Ton") }
+        return p
+    }
+}
+
 /// Zwei Kanäle.
 public struct Stereo: Sendable {
-    public var left, right: [Float]
+    public let left, right: Samples
     /// Nur für Prüfungen: gleich lang, aber lautlos.
     public var silent: Stereo { Stereo(count: left.count) }
-    init(count: Int) { (left, right) = ([Float](repeating: 0, count: count), [Float](repeating: 0, count: count)) }
+    init(count: Int) { (left, right) = (Samples(count: count), Samples(count: count)) }
 }
 
 public enum Synth {
@@ -285,8 +315,8 @@ public enum Synth {
 
     /// Hall nach dem bekannten Freeverb: acht Kammfilter nebeneinander, dann vier Allpässe hintereinander, je Kanal.
     private static func hall(_ out: inout Stereo, _ amount: Float) {
-        func wet(_ input: [Float], _ spread: Int) -> [Float] {
-            var sum = [Float](repeating: 0, count: input.count)
+        func wet(_ input: Samples, _ spread: Int) -> Samples {
+            let sum = Samples(count: input.count)
             for size in [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617] {
                 var line = [Float](repeating: 0, count: size + spread), soft: Float = 0, at = 0
                 for i in input.indices {
@@ -320,8 +350,8 @@ public enum Synth {
         // Was man nicht mehr hört, fällt weg.
         let heard = out.left.indices.last { abs(out.left[$0]) > 0.002 || abs(out.right[$0]) > 0.002 } ?? 0
         let count = min(out.left.count, heard + 1), fade = min(count, Int(0.3 * rate))
-        out.left.removeLast(out.left.count - count)
-        out.right.removeLast(out.right.count - count)
+        out.left.shorten(to: count)
+        out.right.shorten(to: count)
         for i in 0..<fade {
             let g = Float(i) / Float(fade)
             out.left[count - 1 - i] *= g
@@ -337,22 +367,25 @@ public enum Synth {
 
     /// Als WAV-Datei mit 16 Bit.
     public static func wav(_ sound: Stereo) -> Data {
-        var data = Data(capacity: 44 + sound.left.count * 4)
-        func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
+        let size = 44 + sound.left.count * 4, base = Samples.pages(size)
+        var at = 0
+        func text(_ s: String) { for c in s.utf8 { put(c) } }
+        func put<T: FixedWidthInteger>(_ v: T) {
+            base.storeBytes(of: v.littleEndian, toByteOffset: at, as: T.self)
+            at += MemoryLayout<T>.size
+        }
         let bytes = UInt32(sound.left.count * 4)
-        data.append(contentsOf: "RIFF".utf8)
+        text("RIFF")
         put(36 + bytes)
-        data.append(contentsOf: "WAVEfmt ".utf8)
+        text("WAVEfmt ")
         put(UInt32(16)); put(UInt16(1)); put(UInt16(2))
         put(UInt32(rate)); put(UInt32(rate) * 4); put(UInt16(4)); put(UInt16(16))
-        data.append(contentsOf: "data".utf8)
+        text("data")
         put(bytes)
-        var values = [Int16](repeating: 0, count: sound.left.count * 2)
         for i in sound.left.indices {
-            values[2 * i] = Int16(max(-1, min(1, sound.left[i])) * 32_767).littleEndian
-            values[2 * i + 1] = Int16(max(-1, min(1, sound.right[i])) * 32_767).littleEndian
+            put(Int16(max(-1, min(1, sound.left[i])) * 32_767))
+            put(Int16(max(-1, min(1, sound.right[i])) * 32_767))
         }
-        values.withUnsafeBytes { data.append(contentsOf: $0) }
-        return data
+        return Data(bytesNoCopy: base, count: size, deallocator: .unmap)
     }
 }

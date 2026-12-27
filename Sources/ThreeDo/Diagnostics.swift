@@ -175,7 +175,7 @@ extension AppDelegate {
     private func memoryCycle(_ rounds: Int) {
         guard rounds > 0, let view = island.viewForTesting else { print("bereit"); fflush(stdout); return }
         view.expandNow()
-        SoundPlayer.shared.play(.todo)
+        SoundPlayer.shared.tick(.todo)
         view.list.beginEditing(.new)
         settings.open(below: view.window?.frame ?? .zero, makeKey: false)
         replaceForTesting(Self.history())
@@ -1042,10 +1042,13 @@ extension AppDelegate {
             if name == "Insel" { view.expandNow() }
             func layers() -> Int { list.subviews.first { $0 is Celebration }?.layer?.sublayers?.count ?? 0 }
             let player = SoundPlayer.shared, heard = player.playedForTesting.count
+            _ = reached { player.isReadyForTesting }
+            let instant = player.instantForTesting
             clickMark(list, 1)
             let second = layers()
             clickMark(list, 2)
             check(player.playedForTesting.dropFirst(heard) == ["todo", "finale"] && !player.isIdleForTesting, "\(name): Ton beim Abhaken, beim dritten Todo das Finale")
+            check(player.instantForTesting == instant + 2, "\(name): Beide Töne beginnen direkt im Klick")
             check(second > 0 && layers() > second && reached { layers() > second } && plan.isMainDone, "\(name): Beim dritten Todo folgt das Finale (\(second), \(layers()) Ebenen)")
             check({ let end = Date().addingTimeInterval(5); while layers() > 0, Date() < end { wait(0.05) }; return layers() == 0 }(), "\(name): Danach ist die Animation wieder abgebaut")
             // Haken zurücknehmen beendet den Ton, statt einen neuen zu spielen.
@@ -1075,9 +1078,12 @@ extension AppDelegate {
             replaceForTesting(step)
             toggleStep(id: step.todos[0].steps[0].id)
             check(Prefs.shared.soundOn && player.playedForTesting.last == "step" && reached { player.isIdleForTesting }, "Töne: Untertodo klingt, danach ist der Ton wieder weg")
+            check(reached { player.isReadyForTesting }, "Töne: Nach dem Einschalten liegen alle drei wieder bereit")
+            player.close()
             let files = (try? FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path)) ?? []
-            check(!files.contains { $0.hasPrefix("ton") }, "Töne: Es bleibt keine Datei liegen")
+            check(!files.contains { $0.hasPrefix("ton") }, "Töne: Beim Beenden bleibt keine Datei liegen")
             Prefs.shared.soundProfile = before
+            player.prepare()
         } else { check(false, "Töne: Auswahl fehlt in den Einstellungen") }
 
         // Rechtsklick auf den Kreis: lila, angeheftet, aus. In Insel, breitem und kleinem Widget.

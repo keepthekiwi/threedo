@@ -79,17 +79,17 @@ final class Celebration: PieceView {
         CATransaction.commit()
     }
 
-    // MARK: Zeitpunkte, auch für die Töne
+    // MARK: Zeitpunkte
 
     /// Der Haken schlägt auf, in Sekunden nach dem Klick.
-    static let hit = 0.6
+    private static let hit = 0.6
     private static let buildsAfter = 0.75, buildTime = 3.4, rows = 5
     /// Als Anteil der Dauer des Finales: Abflug und Ankunft einer Reihe, danach das gemeinsame Aufleuchten.
     private static func leaves(_ row: Int) -> Double { 0.03 + Double(row) * 0.125 }
     private static func lands(_ row: Int) -> Double { leaves(row) + 0.17 }
     private static let glow = lands(rows - 1) + 0.06
-    /// Dasselbe in Sekunden nach dem Aufschlag des Hakens.
-    static let finale = FinaleTiming(rows: (0..<rows).map { buildsAfter - hit + buildTime * lands($0) }, glow: buildsAfter - hit + buildTime * glow)
+    /// Dasselbe in Sekunden nach dem Klick, für den Ton.
+    static let finale = FinaleTiming(rows: (0..<rows).map { buildsAfter + buildTime * lands($0) }, glow: buildsAfter + buildTime * glow)
 
     // MARK: Ein Todo
 
@@ -102,7 +102,7 @@ final class Celebration: PieceView {
     // MARK: Ein Untertodo
 
     /// Zeitpunkte in Sekunden: Die Seite rastet ein, löst sich und kommt an. Danach federt der Kreis des Todos.
-    static let snaps = 0.47
+    private static let snaps = 0.47
     private static let lifts = 0.8, arrives = 1.4, bounce = 0.38
     /// So lange stehen Bewegung und Zeile übereinander, damit beim Wechsel nichts flackert.
     private static let overlap = 0.05
