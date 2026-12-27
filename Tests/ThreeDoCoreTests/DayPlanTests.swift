@@ -370,10 +370,61 @@ private func plan(_ titles: String...) -> DayPlan {
         p.addStep("2", to: a)
         p.toggleStep(id: p.todos[0].steps[0].id)
         #expect(Slot.steps(of: p.todos[0]) == [.done, .open, .free])
+        // Der Fokus des Todos färbt seinen Kreis, der eines Untertodos dessen Seite.
         p.cycleMark(id: a)
-        #expect(Slot.steps(of: p.todos[0]) == [.done, .focus, .free])
+        #expect(Slot.steps(of: p.todos[0]) == [.done, .open, .free])
+        p.cycleMark(id: p.todos[0].steps[1].id)
+        #expect(Slot.steps(of: p.todos[0]) == [.done, .focus, .free] && Slot.steps(of: p.todos[0], focus: false) == [.done, .open, .free])
         p.toggle(id: a)
         #expect(Slot.steps(of: p.todos[0]).isEmpty && p.todos[0].steps.count == 2)
+    }
+
+    @Test func fokusWieBeimTodo() {
+        var p = plan("a", "b")
+        let a = p.todos[0].id
+        p.addStep("1", to: a)
+        p.addStep("2", to: a)
+        let ids = p.todos[0].steps.map(\.id)
+        func marks() -> [Int] { [p.todos[0].mark] + p.todos[0].steps.map(\.mark) }
+        for _ in 0..<2 { p.cycleMark(id: a) }
+        for _ in 0..<2 { p.cycleMark(id: ids[0]) }
+        // Angeheftet ist nur eines, egal ob Todo oder Untertodo.
+        #expect(marks() == [1, 2, 0] && p.pinned?.id == ids[0] && p.pinned?.title == "1" && p.withoutSteps.pinned == nil)
+        for _ in 0..<2 { p.cycleMark(id: ids[1]) }
+        #expect(marks() == [1, 1, 2] && p.pinned?.id == ids[1])
+        p.cycleMark(id: ids[1])
+        p.toggleStep(id: ids[0])
+        let onDone = p.cycleMark(id: ids[0])
+        #expect(marks() == [1, 0, 0] && !onDone)
+        for _ in 0..<2 { p.cycleMark(id: ids[1]) }
+        p.toggle(id: a)
+        #expect(marks() == [0, 0, 0] && p.pinned == nil)
+    }
+
+    @Test func imFokusBleibtEsAmNaechstenTag() {
+        var p = plan("a", "b", "c")
+        p.addStep("b1", to: p.todos[1].id)
+        p.addStep("b2", to: p.todos[1].id)
+        p.toggleStep(id: p.todos[1].steps[0].id)
+        p.toggle(id: p.todos[0].id)
+        p.add("d")
+        p.cycleMark(id: p.todos[1].steps[1].id)
+        for _ in 0..<2 { p.cycleMark(id: p.extras[0].id) }
+        let b = p.todos[1], d = p.extras[0].id
+        p.roll(to: "2027-01-01")
+        // b bleibt wegen seines Untertodos, d rückt auf. a ist erledigt, c nicht im Fokus.
+        #expect(p.todos.map(\.title) == ["b", "d"] && p.todos[0] == b && p.pinned?.id == d && p.extras.isEmpty && p.canAdd)
+        p.toggle(id: d)
+        p.roll(to: "2027-01-02")
+        #expect(p.todos == [b])
+    }
+
+    @Test func auchImFokusBleibenHoechstensDrei() {
+        var p = DayPlan(day: "2026-12-23", todos: (0..<5).map { Todo(id: "\($0)", title: "\($0)", extra: $0 > 2) })
+        for i in 0..<4 { p.cycleMark(id: "\(i)") }
+        for _ in 0..<2 { p.cycleMark(id: "4") }
+        p.roll(to: "2026-12-24")
+        #expect(p.todos.map(\.id) == ["0", "1", "4"] && p.pinned?.id == "4" && p.extras.isEmpty)
     }
 
     @Test func stehenNurUnterGeoeffnetenTodos() {
@@ -389,8 +440,11 @@ private func plan(_ titles: String...) -> DayPlan {
     @Test func alteUndNeueDateien() throws {
         let old = #"{"day":"2026-12-23","todos":[{"id":"1","title":"a","done":false,"extra":false}]}"#
         #expect(try JSONDecoder().decode(DayPlan.self, from: Data(old.utf8)).todos[0].steps.isEmpty)
+        let oldStep = #"{"id":"1","title":"a","done":false}"#
+        #expect(try JSONDecoder().decode(Step.self, from: Data(oldStep.utf8)).mark == 0)
         var p = plan("a")
         p.addStep("1", to: p.todos[0].id)
+        p.cycleMark(id: p.todos[0].steps[0].id)
         #expect(try JSONDecoder().decode(DayPlan.self, from: JSONEncoder().encode(p)) == p)
     }
 }

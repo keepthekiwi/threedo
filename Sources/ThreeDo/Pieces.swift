@@ -114,6 +114,22 @@ class PieceView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
+extension Draw {
+    /// Untertodos untereinander, nur zum Lesen: im kleinen Widget, solange die Maus auf ihrem Todo steht.
+    static func steps(_ steps: [Step], in rect: NSRect, row: CGFloat) {
+        for (i, s) in steps.prefix(DayPlan.limit).enumerated() {
+            step(s, side: i, in: NSRect(x: rect.minX, y: rect.minY + CGFloat(i) * row, width: rect.width, height: row))
+        }
+    }
+
+    /// Eine Zeile davon: das Dreieck mit der Seite, für die das Untertodo steht, und sein Text.
+    static func step(_ step: Step, side: Int, in line: NSRect) {
+        stepMark(center: CGPoint(x: line.minX + 6, y: line.midY), side: side, done: step.done, mark: step.mark)
+        text(step.title, in: NSRect(x: line.minX + 18, y: line.minY, width: line.width - 18, height: line.height), font: Theme.font(11, .medium),
+             color: step.done ? Theme.textSecondary : Theme.textPrimary, struck: step.done)
+    }
+}
+
 /// Die Frage über der leeren Liste, höchstens drei Zeilen.
 final class QuestionView: PieceView {
     private static let font = Theme.font(13, .semibold)
@@ -153,12 +169,15 @@ final class ItemView: PieceView {
     static func titleX(_ item: ListItem) -> CGFloat {
         switch item {
         case .step, .addStep: 28
+        // Vor Projekten steht kein Zeichen: Die ersten fünf erkennt man an der Fläche, markierte am Lila.
+        case .title, .project, .addProject: 12
         default: titleX
         }
     }
     static func font(_ item: ListItem) -> NSFont {
         switch item {
         case .step, .addStep: Theme.font(12)
+        case .title: Theme.font(14, .semibold)
         default: Theme.font(13, .medium)
         }
     }
@@ -178,9 +197,34 @@ final class ItemView: PieceView {
     var today = "" {
         didSet { if today != oldValue { needsDisplay = true } }
     }
+    /// Bei einem Untertodo: das wievielte es ist, also für welche Seite des Dreiecks es steht.
+    var stepSide: Int? {
+        didSet { if stepSide != oldValue { needsDisplay = true } }
+    }
+    /// Während der Bewegung beim Abhaken eines Untertodos steht die Zeile noch da wie vorher, siehe `Celebration.playStep`.
+    private var held: ListItem?
+    /// Das Zeichen links zeigt solange die Bewegung.
+    private var hidesMark = false
+
+    func hold(_ before: ListItem, hidesMark: Bool) {
+        (held, self.hidesMark) = (before, hidesMark)
+        // Das Überblenden vom Abhaken käme zu früh.
+        layer?.removeAnimation(forKey: "weicherWechsel")
+        needsDisplay = true
+    }
+
+    func release(hidesMark: Bool = false) {
+        guard held != nil || self.hidesMark != hidesMark else { return }
+        // Nur der Text blendet über. Das Zeichen wechselt genau dann, wenn die Bewegung es übergibt.
+        if held != nil, hidesMark { fadeNextChange(duration: 0.2) }
+        (held, self.hidesMark) = (nil, hidesMark)
+        needsDisplay = true
+    }
+
     var item: ListItem? {
         didSet {
             guard item != oldValue else { return }
+            (held, hidesMark) = (nil, false)
             if case .todo(let new)? = item, case .todo(let old)? = oldValue, new.id == old.id, new.done != old.done || new.mark != old.mark || new.steps != old.steps { fadeNextChange() }
             if case .step(let new, _)? = item, case .step(let old, _)? = oldValue, new.id == old.id { fadeNextChange(duration: 0.25) }
             // Ein Vorschlag erscheint, verschwindet oder wird zum Todo.
@@ -218,9 +262,12 @@ final class ItemView: PieceView {
         return false
     }
 
-    private var isSection: Bool {
-        if case .section? = item { return true }
-        return false
+    /// Überschriften bekommen beim Überfahren keine Fläche.
+    private var isTitle: Bool {
+        switch item {
+        case .section?, .title?: true
+        default: false
+        }
     }
 
     /// Zeichnet beim Überfahren das (x) und gibt zurück, wie viel Platz dem Text bleibt.
@@ -234,7 +281,7 @@ final class ItemView: PieceView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let item else { return }
+        guard let item = held ?? item else { return }
         let b = bounds, titleX = Self.titleX(item)
         let mark = CGPoint(x: b.minX + titleX / 2, y: b.midY)
         let title = NSRect(x: titleX, y: 0, width: b.width - titleX - 12, height: b.height)
@@ -243,7 +290,7 @@ final class ItemView: PieceView {
             Draw.roundedFill(b, radius: 10, color: Theme.late.withAlphaComponent(hovered || lifted ? 0.5 : 0.36))
         } else if editing || lifted {
             Draw.roundedFill(b, radius: 10, color: Theme.raised)
-        } else if hovered, !isSection {
+        } else if hovered, !isTitle {
             Draw.roundedFill(b, radius: 10, color: Theme.hover)
         }
         if lifted {
@@ -253,27 +300,27 @@ final class ItemView: PieceView {
         }
         switch item {
         case .todo(let todo):
-            Draw.todoMark(center: mark, done: todo.done, mark: todo.mark, steps: Slot.steps(of: todo))
+            if !hidesMark { Draw.todoMark(center: mark, done: todo.done, mark: todo.mark, steps: Slot.steps(of: todo)) }
             guard !editing else { return }
             var title = drawClose(title)
             if hovered, !lifted, Self.offersStep(item) {
                 title.size.width -= Self.stepWidth
                 let place = CGPoint(x: b.maxX - Self.closeWidth - Self.stepWidth / 2 + 2, y: b.midY)
                 if stepHot { Draw.disc(center: place, diameter: 20, color: Theme.border) }
-                Draw.stepMark(center: CGPoint(x: place.x, y: place.y - 1), done: false, color: stepHot ? Theme.textPrimary : Theme.textSecondary)
+                Draw.stepMark(center: CGPoint(x: place.x, y: place.y - 1), color: stepHot ? Theme.textPrimary : Theme.textSecondary)
             }
             Draw.text(todo.title, in: title, font: Theme.font(13, .medium),
                       color: todo.done ? Theme.textSecondary : Theme.textPrimary, struck: todo.done)
         case .step(let step, _):
-            Draw.stepMark(center: mark, done: step.done)
+            if !hidesMark { Draw.stepMark(center: mark, side: stepSide, done: step.done, mark: step.mark) }
             guard !editing else { return }
             Draw.text(step.title, in: drawClose(title), font: Self.font(item), color: step.done ? Theme.textSecondary : Theme.textPrimary, struck: step.done)
         case .addStep:
-            Draw.stepMark(center: mark, done: false, color: Theme.faint)
+            Draw.stepMark(center: mark, color: Theme.faint)
             guard !editing else { return }
             Draw.text(L("New sub-to-do", "Neues Untertodo"), in: title, font: Self.font(item), color: Theme.textSecondary)
         case .add:
-            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.faint)
+            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.free)
             guard !editing else { return }
             Draw.symbol("plus", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
             Draw.text(L("New to-do", "Neues Todo"), in: title, font: Theme.font(13), color: Theme.textSecondary)
@@ -291,7 +338,6 @@ final class ItemView: PieceView {
             Draw.text(text, in: NSRect(x: 8, y: 0, width: b.width - 16, height: b.height), font: font, color: color)
             Draw.symbol(open ? "chevron.down" : "chevron.right", in: NSRect(x: 8 + Draw.width(text, font: font) + 5, y: 0, width: 10, height: b.height), pointSize: 8, color: color)
         case .project(let project, let top):
-            Draw.disc(center: mark, diameter: top ? 9 : 5, color: project.marked ? Theme.late : top ? Theme.open : Theme.textSecondary)
             guard !editing else { return }
             // Beim Überfahren macht das Alter dem (x) Platz.
             let age = project.age(today: today), font = Theme.font(11), showsAge = !hovered || lifted
@@ -303,6 +349,15 @@ final class ItemView: PieceView {
                 room.size.width -= Draw.width(age, font: font) + 10
             }
             Draw.text(project.title, in: room, font: Theme.font(13), color: Theme.textPrimary)
+        case .title(let text, let hint):
+            guard !editing else { return }
+            var room = drawClose(title)
+            if let hint {
+                let font = Theme.font(12, .medium)
+                Draw.text(hint, in: room, font: font, color: Theme.notice, alignment: .right)
+                room.size.width -= Draw.width(hint, font: font) + 10
+            }
+            Draw.text(text.isEmpty ? L("Untitled", "Ohne Titel") : text, in: room, font: Self.font(item), color: text.isEmpty ? Theme.textSecondary : Theme.textPrimary)
         case .peek:
             Draw.symbol("chevron.compact.down", in: b, pointSize: 13, color: hovered ? Theme.textPrimary : Theme.textSecondary)
         case .line:
@@ -313,9 +368,9 @@ final class ItemView: PieceView {
             Draw.symbol(shown ? "chevron.up" : "chevron.down", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: color)
             Draw.text(text, in: title, font: font, color: color)
         case .addProject(let above, let below):
-            Draw.symbol("plus", in: NSRect(x: mark.x - 7, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
+            Draw.symbol("plus", in: NSRect(x: titleX - 2, y: mark.y - 7, width: 14, height: 14), pointSize: 8, color: Theme.textSecondary)
+            // Das Zeichen genügt, die ganze Zeile lässt sich anklicken.
             guard !editing else { return }
-            Draw.text(L("New project", "Neues Projekt"), in: title, font: Theme.font(13), color: Theme.textSecondary)
             let more = [above > 0 ? "↑ \(above)" : nil, below > 0 ? "↓ \(below)" : nil].compactMap { $0 }.joined(separator: "   ")
             if !more.isEmpty { Draw.text(more, in: title, font: Theme.font(11), color: Theme.textSecondary, alignment: .right) }
         case .past(let past):
@@ -332,7 +387,7 @@ final class ItemView: PieceView {
             let more = [above > 0 ? "↑ \(above)" : nil, below > 0 ? "↓ \(below)" : nil].compactMap { $0 }.joined(separator: "   ")
             Draw.text(more, in: title, font: Theme.font(11), color: Theme.textSecondary, alignment: .right)
         case .free:
-            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: NSColor(white: 1, alpha: 0.12))
+            Draw.ring(center: mark, diameter: 14.5, lineWidth: 1.5, color: Theme.free)
         case .heading(let text):
             Draw.text(text, in: NSRect(x: 8, y: 0, width: b.width - 16, height: b.height), font: Theme.font(11, .medium), color: Theme.textSecondary)
         }

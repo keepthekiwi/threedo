@@ -21,6 +21,49 @@ final class Celebration: PieceView {
         }
     }
 
+    /// Belohnung für ein abgehaktes Untertodo: Sein Dreieck dreht sich und rastet grün ein, dann fliegt die Seite, für die es
+    /// steht, in das Dreieck seines Todos. `line` und `parent` sind die beiden Zeilen, `before` zeigt sie vor dem Haken.
+    static func playStep(side: Int, of todo: Todo, line: ItemView, parent: ItemView, before: (line: ListItem, parent: ListItem), view: NSView) {
+        run(in: view) { v, layer in
+            let from = CGPoint(x: line.frame.minX + ItemView.titleX(before.line) / 2, y: line.frame.midY)
+            let to = CGPoint(x: parent.frame.minX + ItemView.titleX(before.parent) / 2, y: parent.frame.midY)
+            v.isStep = true
+            line.hold(before.line, hidesMark: true)
+            parent.hold(before.parent, hidesMark: false)
+            v.onEnd = { line.release(); parent.release() }
+            var focused = false
+            if case .step(let step, _) = before.line { focused = step.mark > 0 }
+            v.snap(layer, side, from, line.frame, color: focused ? Theme.late : Theme.step)
+            v.fly(layer, side, from, to)
+            v.catchSide(layer, todo, to)
+            v.later(Self.snaps) { line.release(hidesMark: true) }
+            v.later(Self.lifts) { line.release() }
+            v.later(Self.arrives) { parent.release(hidesMark: true) }
+            v.later(Self.arrives + Self.bounce) { parent.release() }
+        }
+    }
+
+    /// Läuft gerade die Bewegung eines Untertodos? Solange bleiben die Zeilen, wo sie sind.
+    static func isStepRunning(in view: NSView) -> Bool { view.subviews.contains { ($0 as? Celebration)?.isStep == true } }
+
+    private var isStep = false
+    private var onEnd: (() -> Void)?
+
+    override func removeFromSuperview() {
+        super.removeFromSuperview()
+        let end = onEnd
+        onEnd = nil
+        end?()
+    }
+
+    private func later(_ seconds: Double, _ body: @escaping @MainActor () -> Void) {
+        let timer = Timer(timeInterval: seconds * Self.slowdown, repeats: false) { [weak self] _ in
+            // Vorzeitig beendet hat `onEnd` schon alles gezeigt.
+            MainActor.assumeIsolated { if self?.onEnd != nil { body() } }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private static func run(in view: NSView, _ body: (Celebration, CALayer) -> Void) {
         stop(in: view)
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -41,6 +84,95 @@ final class Celebration: PieceView {
     private func cheer(_ layer: CALayer, _ mark: CGPoint, _ row: NSRect, _ scale: CGFloat) {
         wave(layer, mark, row, scale, after: 0.6)
         stamp(layer, mark, scale)
+    }
+
+    // MARK: Ein Untertodo
+
+    /// Zeitpunkte in Sekunden: Die Seite rastet ein, löst sich und kommt an. Danach federt der Kreis des Todos.
+    private static let snaps = 0.47, lifts = 0.8, arrives = 1.4, bounce = 0.38
+    /// So lange stehen Bewegung und Zeile übereinander, damit beim Wechsel nichts flackert.
+    private static let overlap = 0.05
+    /// Seitenlänge des Dreiecks in der Zeile und im Kreis des Todos, wie in `Draw.stepMark` und `Draw.todoMark`.
+    private static let stepSide: CGFloat = 11, slotSide: CGFloat = 8.2
+    /// Vom Mittelpunkt des Zeichens zum Schwerpunkt des Dreiecks.
+    private static let stepDrop: CGFloat = stepSide * 0.866 / 6, slotDrop: CGFloat = 0.4
+
+    /// Das kleine Dreieck dreht sich einmal, die pinke oder lila Seite rastet grün ein, und Licht läuft durch die Zeile.
+    private func snap(_ layer: CALayer, _ side: Int, _ mark: CGPoint, _ row: NSRect, color: NSColor) {
+        light(layer, mark, row, strength: 0.55, time: 0.8, after: Self.snaps)
+        let whole = CALayer(), time = Self.lifts + Self.overlap, hit = Self.snaps / time
+        whole.position = CGPoint(x: mark.x, y: mark.y + Self.stepDrop)
+        whole.opacity = 0
+        for i in 0..<3 where i != side { whole.addSublayer(edge(i, Self.stepSide, Theme.faint, line: 1.3)) }
+        let own = edge(side, Self.stepSide, color, line: 2), open = color.cgColor, green = Theme.done.cgColor
+        whole.addSublayer(own)
+        layer.addSublayer(whole)
+        animate(whole, "opacity", [1, 1], nil, time)
+        animate(whole, "transform.rotation.z", [0, 2 * CGFloat.pi, 2 * CGFloat.pi], [0, hit, 1], time, .easeIn)
+        animate(whole, "transform.scale", [1, 1.4, 0.82, 1.15, 1, 1], [0, hit * 0.7, hit, hit + (1 - hit) * 0.4, hit + (1 - hit) * 0.75, 1], time)
+        animate(own, "strokeColor", [open, open, green, green], [0, hit - 0.06, hit, 1], time)
+    }
+
+    /// Die grüne Seite hebt ab und landet genau auf ihrem Platz im Kreis des Todos.
+    private func fly(_ layer: CALayer, _ side: Int, _ from: CGPoint, _ to: CGPoint) {
+        let piece = edge(side, Self.stepSide, Theme.done, line: 2)
+        let start = CGPoint(x: from.x, y: from.y + Self.stepDrop), end = CGPoint(x: to.x, y: to.y + Self.slotDrop)
+        piece.opacity = 0
+        layer.addSublayer(piece)
+        let time = Self.arrives - Self.lifts + Self.overlap, land = (Self.arrives - Self.lifts) / time
+        animate(piece, "opacity", [1, 1], nil, time, after: Self.lifts)
+        animate(piece, "position", [start, CGPoint(x: start.x + 5, y: start.y - 4), end, end], [0, 0.3, land, 1], time, after: Self.lifts)
+        animate(piece, "transform.scale", [1, 1.5, Self.slotSide / Self.stepSide, Self.slotSide / Self.stepSide], [0, 0.35, land, 1], time, after: Self.lifts)
+    }
+
+    /// Der Kreis des Todos fängt die Seite auf und federt. Sind alle Untertodos erledigt, federt er stärker.
+    private func catchSide(_ layer: CALayer, _ todo: Todo, _ mark: CGPoint) {
+        let slots = Slot.steps(of: todo), all = Draw.allDone(slots), color = todo.mark > 0 ? Theme.late : Theme.open
+        let whole = CALayer()
+        whole.position = mark
+        whole.opacity = 0
+        func ring(_ diameter: CGFloat, _ line: CGFloat, _ color: NSColor) -> CAShapeLayer {
+            let l = CAShapeLayer()
+            l.path = CGPath(ellipseIn: CGRect(x: -diameter / 2, y: -diameter / 2, width: diameter, height: diameter), transform: nil)
+            l.fillColor = nil
+            l.strokeColor = color.cgColor
+            l.lineWidth = line
+            return l
+        }
+        whole.addSublayer(ring(14.5, 1.5, color))
+        if todo.mark == 2 { whole.addSublayer(ring(18.5, 1, color)) }
+        let place = CGPoint(x: 0, y: Self.slotDrop)
+        if all {
+            let full = shape(triangle(side: Self.slotSide), Theme.done, at: place, line: 1)
+            full.opacity = 1
+            whole.addSublayer(full)
+        } else {
+            // Grün zuletzt, wie in `Draw.frame`.
+            func rank(_ slot: Slot) -> Int { slot == .free ? 0 : slot == .open ? 1 : slot == .focus ? 2 : 3 }
+            for i in slots.indices.sorted(by: { rank(slots[$0]) < rank(slots[$1]) }) {
+                let l = edge(i, Self.slotSide, [Theme.faint, Theme.step, Theme.late, Theme.done][rank(slots[i])], line: 1, cut: 0)
+                l.position = place
+                whole.addSublayer(l)
+            }
+        }
+        layer.addSublayer(whole)
+        let time = Self.bounce + Self.overlap
+        animate(whole, "opacity", [1, 1], nil, time, after: Self.arrives)
+        animate(whole, "transform.scale", [1, all ? 1.45 : 1.25, 0.95, 1, 1], [0, 0.3, 0.6, 0.82, 1], time, after: Self.arrives)
+    }
+
+    /// Eine Seite eines Dreiecks um seinen Schwerpunkt: links, rechts, Grundseite.
+    private func edge(_ i: Int, _ side: CGFloat, _ color: NSColor, line: CGFloat, cut: CGFloat = 0.1) -> CAShapeLayer {
+        let h = side * 0.866, points = [CGPoint(x: -side / 2, y: h / 3), CGPoint(x: 0, y: -h * 2 / 3), CGPoint(x: side / 2, y: h / 3)]
+        let a = points[i], b = points[(i + 1) % 3], path = CGMutablePath()
+        path.addLines(between: [CGPoint(x: a.x + (b.x - a.x) * cut, y: a.y + (b.y - a.y) * cut), CGPoint(x: b.x + (a.x - b.x) * cut, y: b.y + (a.y - b.y) * cut)])
+        let l = CAShapeLayer()
+        l.path = path
+        l.fillColor = nil
+        l.strokeColor = color.cgColor
+        l.lineWidth = line
+        l.lineCap = .round
+        return l
     }
 
     // MARK: Alle drei
@@ -105,6 +237,11 @@ final class Celebration: PieceView {
 
     /// Grünes Licht läuft vom Kreis durch die ganze Zeile.
     private func wave(_ layer: CALayer, _ mark: CGPoint, _ row: NSRect, _ scale: CGFloat, after delay: Double) {
+        light(layer, mark, row, strength: 1, time: 0.95, after: delay)
+        pop(layer, mark, scale, from: 0.7, over: 1.25, after: delay)
+    }
+
+    private func light(_ layer: CALayer, _ mark: CGPoint, _ row: NSRect, strength: CGFloat, time: Double, after delay: Double) {
         let clip = CALayer()
         clip.frame = row
         clip.cornerRadius = 10
@@ -112,7 +249,7 @@ final class Celebration: PieceView {
         layer.addSublayer(clip)
         let light = CAGradientLayer()
         let green = Theme.done
-        light.colors = [0.10, 0.34, 0.85, 0].map { green.withAlphaComponent($0).cgColor }
+        light.colors = [0.10, 0.34, 0.85, 0].map { green.withAlphaComponent($0 * strength).cgColor }
         light.locations = [0, 0.72, 0.985, 1]
         light.startPoint = CGPoint(x: 0, y: 0.5)
         light.endPoint = CGPoint(x: 1, y: 0.5)
@@ -120,9 +257,8 @@ final class Celebration: PieceView {
         light.position = CGPoint(x: row.width * 1.5, y: row.height / 2)
         light.opacity = 0
         clip.addSublayer(light)
-        animate(light, "position.x", [-row.width / 2 + mark.x - row.minX, row.width / 2 + 4, row.width / 2 + 4], [0, 0.6, 1], 0.95, .easeOut, after: delay)
-        animate(light, "opacity", [1, 1, 0], [0, 0.6, 1], 0.95, after: delay)
-        pop(layer, mark, scale, from: 0.7, over: 1.25, after: delay)
+        animate(light, "position.x", [-row.width / 2 + mark.x - row.minX, row.width / 2 + 4, row.width / 2 + 4], [0, 0.6, 1], time, .easeOut, after: delay)
+        animate(light, "opacity", [1, 1, 0], [0, 0.6, 1], time, after: delay)
     }
 
     /// Ein großes Dreieck springt aus dem Kreis, dreht sich und setzt sich als Haken.

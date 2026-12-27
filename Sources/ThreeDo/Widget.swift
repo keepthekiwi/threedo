@@ -2,7 +2,7 @@ import AppKit
 import ThreeDoCore
 
 /// Das Widget auf dem Schreibtisch: breit mit der ganzen Liste oder klein mit Kreisen und Zusammenfassung.
-final class WidgetView: NSView {
+final class WidgetView: NSView, DraggableTile {
     var plan = DayPlan(day: "") {
         didSet { if plan != oldValue { invalidate() } }
     }
@@ -10,8 +10,14 @@ final class WidgetView: NSView {
         didSet {
             guard wide != oldValue else { return }
             list.finishEditing(commit: true)
+            hovered = nil
+            updateTrackingAreas()
             invalidate()
         }
+    }
+    /// Im kleinen Format das Todo, auf dessen Kreis die Maus steht. Oben steht dann sein Name, unten stehen seine Untertodos.
+    private(set) var hovered: String? {
+        didSet { if hovered != oldValue { needsDisplay = true } }
     }
     var hint: String? {
         didSet { if hint != oldValue { invalidate() } }
@@ -109,6 +115,16 @@ final class WidgetView: NSView {
         }
     }
 
+    private func smallTodo(at p: NSPoint) -> Todo? {
+        zip(smallTodos.indices, smallTodos).first { hypot(center($0.0).x - p.x, center($0.0).y - p.y) <= 15 }?.1
+    }
+
+    /// Nur für Prüfungen und Bilder: die Maus auf dem Kreis eines Todos.
+    func hoverForTesting(_ i: Int?) {
+        let p = i.map { convert(center($0), to: nil) } ?? NSPoint(x: -50, y: -50)
+        if let e = NSEvent.mouseEvent(with: .mouseMoved, location: p, modifierFlags: [], timestamp: 0, windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { mouseMoved(with: e) }
+    }
+
     private func center(_ i: Int) -> CGPoint {
         CGPoint(x: 28 + CGFloat(i % 4) * 32, y: 58 + CGFloat(i / 4) * 32)
     }
@@ -126,18 +142,22 @@ final class WidgetView: NSView {
         guard !wide else { return }
 
         let line = NSRect(x: 16, y: 0, width: bounds.width - 32, height: 18)
-        Draw.text("ThreeDo", in: line.offsetBy(dx: 0, dy: 13), font: Theme.font(12, .semibold), color: Theme.textSecondary)
-        let todos = smallTodos
+        let todos = smallTodos, pointed = todos.first { $0.id == hovered }
+        Draw.text(pointed?.title ?? "ThreeDo", in: line.offsetBy(dx: 0, dy: 13), font: Theme.font(12, .semibold), color: pointed == nil ? Theme.textSecondary : Theme.textPrimary)
         for (i, todo) in todos.enumerated() { Draw.todoMark(center: center(i), done: todo.done, mark: todo.mark, steps: Slot.steps(of: todo), scale: 1.5) }
         if !plan.nextIsExtra {
             for i in todos.count..<max(todos.count, DayPlan.limit) {
-                Draw.ring(center: center(i), diameter: 21.75, lineWidth: 2.25, color: NSColor(white: 1, alpha: 0.12))
+                Draw.ring(center: center(i), diameter: 21.75, lineWidth: 2.25, color: Theme.free)
             }
         }
         if plan.todos.isEmpty, hint == nil, !asksFocus, let question = list.question {
             (question as NSString).draw(with: NSRect(x: 16, y: 84, width: bounds.width - 30, height: 70), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
                                         attributes: [.font: Theme.font(12, .semibold), .foregroundColor: Theme.textPrimary])
             return
+        }
+        // Ein Hinweis geht vor.
+        if let pointed, !pointed.steps.isEmpty, hint == nil {
+            return Draw.steps(pointed.steps, in: NSRect(x: 16, y: todos.count > 4 ? 107 : 88, width: bounds.width - 28, height: 51), row: 17)
         }
         let headline = plan.todos.isEmpty ? L("Nothing planned yet", "Noch nichts geplant") : plan.openCount == 0 ? L("All done", "Alles geschafft") : L("\(plan.openCount) open", "\(plan.openCount) offen")
         Draw.text(hint ?? (asksFocus ? L("Focus?", "Fokus?") : headline), in: line.offsetBy(dx: 0, dy: bounds.height - 34), font: Theme.font(hint == nil ? 13 : 11, .semibold),
@@ -149,7 +169,7 @@ final class WidgetView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        let area = NSTrackingArea(rect: .zero, options: wide ? [.mouseEnteredAndExited, .activeAlways, .inVisibleRect] : [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
         addTrackingArea(area)
         tracking = area
     }
@@ -158,7 +178,12 @@ final class WidgetView: NSView {
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(closeLower), object: nil)
     }
 
+    override func mouseMoved(with event: NSEvent) {
+        if !wide { hovered = smallTodo(at: convert(event.locationInWindow, from: nil))?.id }
+    }
+
     override func mouseExited(with event: NSEvent) {
+        hovered = nil
         closeLowerUnlessInside()
         list.leaveSteps()
     }
@@ -237,14 +262,42 @@ final class WidgetView: NSView {
     @objc private func wideClicked() { onSizeChoice?(true) }
 }
 
+/// Bringt das Fenster eines Widgets auf seine neue Größe, sofort oder weich.
+@MainActor
+final class TileMotion {
+    /// Wohin das Fenster gerade wächst oder schrumpft.
+    private var goal: NSRect?
+
+    /// `done` kommt nur nach einer Bewegung, die nicht durch eine andere abgelöst wurde.
+    func move(_ panel: NSPanel, to target: NSRect, smooth wanted: Bool, duration: Double, then done: @escaping @MainActor () -> Void) {
+        guard (goal ?? panel.frame) != target else { return }
+        let smooth = wanted && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Läuft noch eine Bewegung, muss auch ein sofortiger Wechsel über sie gehen, sonst liefe sie danach weiter.
+        guard smooth || goal != nil else { return panel.setFrame(target, display: true) }
+        goal = target
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = smooth ? duration : 0
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(target, display: true)
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.goal == target else { return }
+                self.goal = nil
+                done()
+            }
+        })
+    }
+
+    func stop() { goal = nil }
+}
+
 @MainActor
 final class WidgetController: NSObject {
     private var panel: ToolPanel?
     private var view: WidgetView?
     /// Nur für Prüfungen und Bilder abschaltbar.
     var animated = true
-    /// Wohin das Fenster gerade wächst oder schrumpft.
-    private var goal: NSRect?
+    private let motion = TileMotion()
     weak var actions: TodoActions?
 
     var plan = DayPlan(day: "") {
@@ -290,6 +343,9 @@ final class WidgetController: NSObject {
         view.toolMenu.onHistory = { [weak self, weak panel] in
             if let panel { self?.actions?.openHistory(near: panel.frame) }
         }
+        view.toolMenu.onTopic = { [weak self, weak panel] in
+            if let panel { self?.actions?.addTopic(near: panel.frame) }
+        }
         view.toolMenu.onQuit = { [weak self] in self?.actions?.quit() }
         view.onSizeChoice = { [weak view] wide in
             Prefs.shared.widgetWide = wide
@@ -322,7 +378,7 @@ final class WidgetController: NSObject {
         panel?.orderOut(nil)
         panel = nil
         view = nil
-        goal = nil
+        motion.stop()
     }
 
     /// Die linke obere Ecke bleibt fest, das Widget wächst nach unten.
@@ -335,23 +391,10 @@ final class WidgetController: NSObject {
         var target = frame(moving ?? Prefs.shared.widgetTopLeft ?? defaultTopLeft)
         // Liegt die gemerkte Stelle auf keinem Bildschirm mehr, zurück an die Standardstelle.
         if !NSScreen.screens.contains(where: { $0.frame.intersects(target) }) { target = frame(defaultTopLeft) }
-        guard (goal ?? panel.frame) != target else { return }
-        let smooth = animated && self.animated && moving == nil && panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        // Läuft noch eine Bewegung, muss auch ein sofortiger Wechsel über sie gehen, sonst liefe sie danach weiter.
-        guard smooth || goal != nil else { return panel.setFrame(target, display: true) }
-        goal = target
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = smooth ? 0.24 * view.list.slowdown : 0
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            panel.animator().setFrame(target, display: true)
-        }, completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.goal == target else { return }
-                self.goal = nil
-                // Zwischendurch verschoben oder abgelöst: zum Schluss stimmt die Größe auf jeden Fall.
-                if self.view?.isMoving != true { self.layout() }
-            }
-        })
+        motion.move(panel, to: target, smooth: animated && self.animated && moving == nil, duration: 0.24 * view.list.slowdown) { [weak self] in
+            // Zwischendurch verschoben oder abgelöst: zum Schluss stimmt die Größe auf jeden Fall.
+            if let self, self.view?.isMoving != true { self.layout() }
+        }
     }
 
     /// Etwas eingerückt, damit links Platz für Ordner und andere Widgets bleibt.

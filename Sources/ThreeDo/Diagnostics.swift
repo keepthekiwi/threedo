@@ -21,6 +21,8 @@ extension AppDelegate {
     private static var dentist: String { L("Call the dentist", "Zahnarzt anrufen") }
 
     /// Erfundener Verlauf seit Mitte Februar, bei jedem Lauf gleich.
+    private static var stepTitles: [String] { [L("Collect the numbers", "Zahlen sammeln"), L("Write the text", "Text schreiben"), L("Have Tom read it", "Tom lesen lassen")] }
+
     private static func history() -> History {
         let titles = [L("Finish the proposal", "Angebot fertig schreiben"), L("Pay the invoice", "Rechnung überweisen"), L("Walk for 20 minutes", "20 Minuten spazieren"),
                       L("Review Monday’s slides", "Folien für Montag prüfen"), L("Call the dentist", "Zahnarzt anrufen"), L("Write the newsletter", "Newsletter schreiben"),
@@ -37,7 +39,10 @@ extension AppDelegate {
             let count = weekend ? max(0, random(4) - 2) : 2 + random(3)
             days.append(DayPlan(day: day, todos: (0..<count).map { i in
                 let luck = random(20)
-                return Todo(id: "\(day)-\(i)", title: titles[random(10)], done: luck < 16, extra: i > 2, late: luck > 13 && luck < 16)
+                var todo = Todo(id: "\(day)-\(i)", title: titles[random(10)], done: luck < 16, extra: i > 2, late: luck > 13 && luck < 16)
+                // Einige offen gebliebene haben Untertodos, davon ein bis drei erledigt.
+                if !todo.done, !todo.extra, back % 2 == 0 { todo.steps = (0..<3).map { Step(id: "\(day)-\(i)-\($0)", title: Self.stepTitles[$0], done: $0 <= back / 2 % 3) } }
+                return todo
             }))
         }
         return History(days: days)
@@ -69,6 +74,7 @@ extension AppDelegate {
             past.open(near: .zero, makeKey: false)
         }
         if args.contains("--jubel") { later(1) { self.slowCelebration() } }
+        if args.contains("--schritt") { later(1) { self.slowStep() } }
         if args.contains("--langsam") { later(1) { self.slowMotion() } }
         if args.contains("--unten") { later(1) { self.slowLower() } }
         if args.contains("--selbsttest") { later(1) { self.selfTest() } }
@@ -104,6 +110,33 @@ extension AppDelegate {
             }
         }
         later(36.5) { exit(0) }
+    }
+
+    /// Zwei Untertodos werden nacheinander abgehakt, das zweite ist das letzte, stark verlangsamt, um Einzelbilder aufzunehmen.
+    private func slowStep() {
+        guard let view = island.viewForTesting, let id = view.window?.windowNumber else { exit(1) }
+        Celebration.slowdown = 6
+        var p = Self.plan(Self.titles)
+        for t in Self.stepTitles { p.addStep(t, to: p.todos[0].id) }
+        p.toggleStep(id: p.todos[0].steps[0].id)
+        replaceForTesting(p)
+        view.staysOpen = true
+        view.expandNow()
+        view.list.openSteps = [p.todos[0].id]
+        print("fenster \(id)")
+        fflush(stdout)
+        for i in 0..<2 {
+            later(2 + Double(i) * 11) {
+                let list = view.list, row = list.rects()[2 + i]
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(with: type, location: list.convert(NSPoint(x: row.minX + 14, y: row.midY), to: nil), modifierFlags: [], timestamp: 0,
+                                                  windowNumber: id, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { view.window?.sendEvent(e) }
+                }
+                print("start \(i)")
+                fflush(stdout)
+            }
+        }
+        later(23) { exit(0) }
     }
 
     /// Der untere Teil von Insel und Widget erscheint und geht wieder, stark verlangsamt, um Einzelbilder aufzunehmen.
@@ -147,7 +180,11 @@ extension AppDelegate {
         past.open(near: .zero, makeKey: false)
         past.viewForTesting?.select(mode: .triangles)
         past.viewForTesting?.select(period: .year)
+        addTopic(near: view.window?.frame ?? .zero)
+        for t in topics.items { rename(id: t.id, to: "x") }
+        for t in topics.items { addProject("y", topic: t.id) }
         later(1) {
+            self.replaceForTesting(Topics())
             self.past.close()
             self.replaceForTesting(History())
             view.list.finishEditing(commit: false)
@@ -286,6 +323,81 @@ extension AppDelegate {
             check(titles == [L("Edit", "Bearbeiten"), L("Remove", "Entfernen")], "\(name): Rechtsklick bietet Bearbeiten und Entfernen an")
         }
         func wait(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        /// Themen-Widgets: anlegen, füllen, sortieren, markieren, löschen, ausschalten.
+        func testTopics() {
+            guard let view = island.viewForTesting else { return check(false, "Themen: Insel fehlt") }
+            replaceForTesting(Self.plan(["a", "b", "c"]))
+            replaceForTesting(Projects(["haupt"]))
+            view.staysOpen = true
+            view.expandNow()
+            let before = (plan, projects)
+            func tile(_ i: Int) -> TopicTile? { topics.items.indices.contains(i) ? topicTiles.tileForTesting(topics.items[i].id) : nil }
+            click(view, view.plusPointForTesting)
+            guard let first = tile(0) else { return check(false, "Themen: (+) legt kein Widget an") }
+            let list = first.view.list
+            check(list.editing == .title && list.field?.currentEditor() != nil && first.isRaised, "Themen: (+) neben dem Zahnrad öffnet ein neues Widget vorn, mit dem Cursor in der Überschrift")
+            check(!first.frame.intersects(view.window?.frame ?? .zero) && NSScreen.screens.contains { $0.frame.contains(first.frame) }, "Themen: Das neue Widget steht frei auf dem Bildschirm")
+            list.finishEditing(commit: false)
+            check(reached { topics.items.isEmpty && topicTiles.countForTesting == 0 }, "Themen: Ohne Eingabe verschwindet das neue Widget wieder")
+            click(view, view.plusPointForTesting)
+            guard let made = tile(0) else { return check(false, "Themen: zweites Anlegen") }
+            let l = made.view.list
+            type(l, "Garten")
+            l.submit()
+            let goesOn = topics.items[0].title == "Garten" && l.editing == .newProject
+            for t in (1...7).map({ "p\($0)" }) { type(l, t); l.submit() }
+            l.finishEditing(commit: false)
+            wait(0.05)
+            check(goesOn && topics.items.first?.projects.items.map(\.title) == (1...7).map { "p\($0)" }, "Themen: Nach der Überschrift lassen sich gleich Projekte nacheinander eintragen")
+            check(l.shownForTesting.count == 10 && l.topPanelFitsForTesting && l.settledForTesting && reached { made.frame.height == made.view.preferredSize.height },
+                  "Themen: Die ersten fünf stehen auf der blauen Fläche, der Rest darunter")
+            // Zeile 0 ist die Überschrift.
+            for i in [3, 4, 5] { rightClickRow(l, i) }
+            let marked = topics.items[0].projects.marked.map(\.title) == ["p3", "p4", "p5"] && l.settledForTesting
+            rightClickRow(l, 5)
+            check(marked && topics.items[0].projects.marked.count == 3 && l.topicHint != nil && !view.list.todoItems.contains { if case .suggestion = $0 { true } else { false } },
+                  "Themen: Rechtsklick markiert höchstens drei, sie rücken nach oben und stehen nicht bei den Todos")
+            dragRow(l, 5, 4)
+            let sorted = topics.items[0].projects.items.map(\.title) == ["p3", "p4", "p5", "p2", "p1", "p6", "p7"] && l.settledForTesting
+            clickClose(l, 4)
+            clickRow(l, 4)
+            type(l, " neu")
+            l.finishEditing(commit: true)
+            check(sorted && topics.items[0].projects.items.map(\.title) == ["p3", "p4", "p5", "p1 neu", "p6", "p7"], "Themen: Projekte lassen sich sortieren, löschen und bearbeiten")
+            clickRow(l, 0)
+            type(l, " und Hof")
+            l.finishEditing(commit: true)
+            check(topics.items[0].title == "Garten und Hof" && l.editing == nil, "Themen: Klick auf die Überschrift bearbeitet sie")
+            check(plan == before.0 && projects == before.1, "Themen: Todos und die übrigen Projekte bleiben unberührt")
+            if let window = view.window {
+                // Über die App statt direkt ans Fenster, sonst bekommt der Beobachter für Klicks nichts mit.
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: 60, y: window.frame.height - 10), modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.sendEvent(e) }
+                }
+                check(!made.isRaised, "Themen: Ein Klick woanders legt das Widget auf den Schreibtisch")
+            }
+            func corner(_ tile: TopicTile?) -> NSPoint? { tile.map { NSPoint(x: $0.frame.minX, y: $0.frame.maxY) } }
+            _ = reached { made.frame.height == made.view.preferredSize.height }
+            let kept = topics, place = corner(made)
+            for on in [false, true] {
+                Prefs.shared.showTopics = on
+                settings.onChange?()
+                if !on { check(topicTiles.countForTesting == 0 && !view.offersTopics && view.list.cornerRoom == 82 && topics == kept, "Themen: Ausgeschaltet verschwinden Widget und (+)") }
+            }
+            check(reached { corner(tile(0)) == place } && place != nil && view.offersTopics && topics == kept, "Themen: Eingeschaltet sind sie an derselben Stelle wieder da")
+            click(view, view.plusPointForTesting)
+            if let other = tile(1), let one = tile(0) {
+                type(other.view.list, "Zweites")
+                other.view.list.finishEditing(commit: true)
+                check(topics.items.count == 2 && !other.frame.intersects(one.frame), "Themen: Ein zweites Widget verdeckt das erste nicht")
+                clickClose(other.view.list, 0)
+                check(topics.items.map(\.title) == ["Garten und Hof"] && topicTiles.countForTesting == 1, "Themen: Das (x) löscht ein Thema ohne Projekte sofort")
+            } else { check(false, "Themen: zweites Widget fehlt") }
+            replaceForTesting(Topics())
+            replaceForTesting(Projects())
+            view.staysOpen = false
+        }
         /// Wartet auf das Ende einer Bewegung statt auf eine feste Zeit: Bei ausgelastetem Rechner dauert sie länger.
         func reached(_ condition: () -> Bool) -> Bool {
             let end = Date().addingTimeInterval(3)
@@ -332,7 +444,7 @@ extension AppDelegate {
             type(list, "!")
             list.finishEditing(commit: true)
             clickClose(list, first + 2)
-            check(projects.items.map(\.title) == ["Buch!", "Website"], "\(name): Projekte bearbeiten und löschen, ein Klick auf den Punkt hakt nichts ab")
+            check(projects.items.map(\.title) == ["Buch!", "Website"], "\(name): Projekte bearbeiten und löschen, ein Klick ganz links hakt nichts ab")
             clickRow(list, first)
             check(!list.projectsOpen && reached { list.window?.frame.height == closedHeight }, "\(name): Zugeklappt ist die Liste wieder so hoch wie vorher")
         }
@@ -683,12 +795,27 @@ extension AppDelegate {
                   && hiddenCount(list) == hidden + 1 && list.settledForTesting && Slot.steps(of: plan.todos[1]) == [.open, .open, .open],
                   "\(name): Drei Untertodos nacheinander mit Return, danach ist Schluss")
             clickMark(list, 3)
+            let flies = Celebration.isStepRunning(in: list), lands = reached { !Celebration.isStepRunning(in: list) }
+            clickMark(list, 3)
+            let back0 = !Celebration.isStepRunning(in: list) && !plan.todos[1].steps[1].done
+            clickMark(list, 3)
+            clickMark(list, 2)
+            clickMark(list, 2)
+            check((flies || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) && lands && back0 && !Celebration.isStepRunning(in: list) && list.settledForTesting,
+                  "\(name): Ein abgehaktes Untertodo fliegt in sein Todo, beim Zurücknehmen bewegt sich nichts \([flies, lands, back0])")
             clickRow(list, 4)
             let edits = list.editing == .existing(plan.todos[1].steps[2].id) || list.editing == .existing(plan.todos[1].steps[1].id)
             type(list, "!")
             list.finishEditing(commit: true)
             check(edits && plan.todos[1].steps.map(\.done) == [false, true, false] && plan.todos[1].steps[2].title == "b3!" && !plan.todos[1].done && plan.openCount == 3,
                   "\(name): Untertodos abhaken und bearbeiten, das Todo darüber bleibt offen")
+            let levels = (0..<3).map { _ in
+                let r = list.rects()[2]
+                if let window = list.window, let e = NSEvent.mouseEvent(with: .rightMouseDown, location: at(r.minX + 14, r.midY), modifierFlags: [], timestamp: 0,
+                                                                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(e) }
+                return "\(plan.todos[1].steps[0].mark)\(plan.pinned?.title ?? "-")"
+            }
+            check(levels == ["1-", "2b1", "0-"] && plan.todos[1].mark == 0, "\(name): Rechtsklick auf das Dreieck eines Untertodos schaltet seinen Fokus weiter \(levels)")
             clickClose(list, 2, count: 2)
             let safe = plan.todos[1].steps.count == 3
             clickClose(list, 2)
@@ -1026,6 +1153,20 @@ extension AppDelegate {
         let today = DayPlan.dayKey(Date()), yesterday = Days.adding(-1, to: today)
         let finished = Self.plan(["a", "b"], done: [0])
         replaceForTesting(finished)
+        // Im Fokus bleibt ein Todo stehen und zählt so lange nicht zu den Vortagen.
+        var focused = Self.plan(["a", "b", "c"])
+        focused.addStep("b1", to: focused.todos[1].id)
+        focused.cycleMark(id: focused.todos[0].id)
+        for _ in 0..<2 { focused.cycleMark(id: focused.todos[1].steps[0].id) }
+        replaceForTesting(focused)
+        rollForTesting(to: Days.adding(1, to: today))
+        let stays = plan.todos == Array(focused.todos.prefix(2)) && plan.pinned?.title == "b1" && view.list.past.map(\.todo.title) == ["c"]
+        remove(id: plan.todos[0].id)
+        let returns = view.list.past.map(\.todo.title) == ["a", "c"]
+        rollForTesting(to: today)
+        check(stays && returns, "Tageswechsel: Was im Fokus ist, bleibt stehen, entfernt steht es wieder bei den Vortagen \([stays, returns])")
+        replaceForTesting(History())
+        replaceForTesting(finished)
         rollForTesting(to: Days.adding(1, to: today))
         let rolled = plan.todos.isEmpty && savedHistoryForTesting.day(today) == finished
         rollForTesting(to: today)
@@ -1096,6 +1237,53 @@ extension AppDelegate {
             }
         }
         check(fillsOnlyDone(mini.mosaic), "Dreiecke-Widget: Offene Todos sind nur ein Rahmen, erledigte gefüllt")
+        // Untertodos sind auch hier die Seiten des Dreiecks, außer sie sind ausgeschaltet.
+        if let i = mini.mosaic.items.firstIndex(where: { !$0.todo.done }) {
+            let c = mini.mosaic.mosaic.corners(i), middle = CGPoint(x: (c[0].x + c[1].x + c[2].x) / 3, y: (c[0].y + c[1].y + c[2].y) / 3)
+            /// Die Farbe jeder Seite: grün, pink oder blau. Gemessen wird rund um die Mitte der Seite, wo die Linie am deutlichsten ist.
+            func colors() -> String {
+                guard let rep = mini.mosaic.bitmapImageRepForCachingDisplay(in: mini.mosaic.bounds) else { return "" }
+                mini.mosaic.cacheDisplay(in: mini.mosaic.bounds, to: rep)
+                let scale = CGFloat(rep.pixelsWide) / mini.mosaic.bounds.width
+                return (0..<3).map { k in
+                    let side = CGPoint(x: (c[k].x + c[(k + 1) % 3].x) / 2, y: (c[k].y + c[(k + 1) % 3].y) / 2)
+                    let line = stride(from: 0.8, through: 1.1, by: 0.02).compactMap { t in
+                        rep.colorAt(x: Int((middle.x + (side.x - middle.x) * t) * scale), y: Int((middle.y + (side.y - middle.y) * t) * scale))?.usingColorSpace(.sRGB)
+                    }.max { $0.alphaComponent < $1.alphaComponent }
+                    guard let line, line.alphaComponent > 0.5 else { return "-" }
+                    let (r, g, b) = (line.redComponent, line.greenComponent, line.blueComponent)
+                    return g > r && g > b ? "g" : r > b ? "p" : "b"
+                }.joined()
+            }
+            let id = mini.mosaic.items[i].todo.id
+            let changed = DayPlan(day: plan.day, todos: plan.todos.map { todo in
+                var todo = todo
+                if todo.id == id { todo.steps = [Step(title: "1", done: true), Step(title: "2"), Step(title: "3", done: true)] }
+                return todo
+            })
+            Prefs.shared.showSteps = true
+            replaceForTesting(changed)
+            let on = colors()
+            let found = (0..<3).map { side in
+                mini.mosaic.hoverForTesting(i, side: side)
+                return mini.mosaic.hoveredStep?.step.title ?? "-"
+            }
+            check(found == ["1", "2", "3"], "Dreiecke-Widget: Jede Seite zeigt beim Überfahren ihr eigenes Untertodo \(found)")
+            mini.mosaic.mouseExited(with: NSEvent())
+            check(mini.mosaic.hoveredStep == nil && mini.mosaic.hovered == nil, "Dreiecke-Widget: Ohne Maus ist das Untertodo wieder weg")
+            let small = WidgetView(frame: NSRect(x: 0, y: 0, width: 170, height: 170))
+            small.wide = false
+            small.plan = changed
+            small.hoverForTesting(1)
+            let pointed = small.hovered
+            small.hoverForTesting(nil)
+            check(pointed == (changed.base + changed.extras)[1].id && small.hovered == nil, "Kleines Widget: Die Maus auf einem Kreis zeigt sein Todo, daneben nicht")
+            Prefs.shared.showSteps = false
+            settings.onChange?()
+            let off = colors()
+            check(on == "gpg" && off == "bbb", "Dreiecke-Widget: Untertodos färben ihre Seite, offen pink und erledigt grün, ausgeschaltet nicht (\(on), \(off))")
+            replaceForTesting(Self.plan(["a", "b", "c"], done: [1]))
+        }
         click(mini, NSPoint(x: 85, y: 80))
         check(past.isOpen && past.viewForTesting?.mode == .triangles && past.viewForTesting?.period == .days, "Dreiecke-Widget: Klick öffnet den Rückblick im selben Zeitraum")
         check(past.viewForTesting.map { fillsOnlyDone($0.mosaic) } == true, "Rückblick: Offene Todos sind nur ein Rahmen, erledigte gefüllt")
@@ -1103,6 +1291,7 @@ extension AppDelegate {
         Prefs.shared.trianglesPeriod = periodBefore
         triangles.enabled = false
         check(triangles.view == nil, "Dreiecke-Widget: lässt sich ausschalten")
+        testTopics()
         Prefs.shared.showSteps = true
         print(failed ? "ENDE MIT FEHLERN" : "ENDE OHNE FEHLER")
         exit(failed ? 1 : 0)
@@ -1153,7 +1342,7 @@ extension AppDelegate {
         do {
             Prefs.shared.showSteps = true
             var p = Self.plan(titles, done: [2])
-            for t in [L("Collect the numbers", "Zahlen sammeln"), L("Write the text", "Text schreiben"), L("Have Tom read it", "Tom lesen lassen")] { p.addStep(t, to: p.todos[0].id) }
+            for t in Self.stepTitles { p.addStep(t, to: p.todos[0].id) }
             p.toggleStep(id: p.todos[0].steps[0].id)
             p.addStep(L("Find the login", "Zugang suchen"), to: p.todos[1].id)
             for marks in 0..<3 {
@@ -1166,6 +1355,32 @@ extension AppDelegate {
                 tile.wide = false
                 picture("schritte\(marks)-klein", tile)
             }
+            var f = Self.plan(titles)
+            for t in Self.stepTitles { f.addStep(t, to: f.todos[0].id) }
+            f.addStep(L("Find the login", "Zugang suchen"), to: f.todos[1].id)
+            f.toggleStep(id: f.todos[0].steps[0].id)
+            f.cycleMark(id: f.todos[1].steps[0].id)
+            for _ in 0..<2 { f.cycleMark(id: f.todos[0].steps[1].id) }
+            replaceForTesting(f)
+            view.collapseNow()
+            picture("fokus-schritt-ruhe", view)
+            view.expandNow()
+            view.list.openSteps = Set(f.todos.prefix(2).map(\.id))
+            picture("fokus-schritt-insel", view)
+            view.list.openSteps = []
+            tile.hoverForTesting(0)
+            picture("fokus-schritt-klein", tile)
+            replaceForTesting(p)
+            tile.hoverForTesting(0)
+            picture("schritte-klein-maus", tile)
+            var many = p
+            for i in 0..<5 { many.add("\(i)") }
+            replaceForTesting(many)
+            picture("schritte-klein-viele", tile)
+            replaceForTesting(p)
+            tile.hoverForTesting(2)
+            picture("schritte-klein-ohne", tile)
+            tile.hoverForTesting(nil)
             view.list.openSteps = [p.todos[0].id]
             view.list.onHeight?(true)
             view.list.hoverForTesting(1)
@@ -1276,6 +1491,29 @@ extension AppDelegate {
                 picture("projektdemo-\(i)", second)
             }
         }
+        do {
+            topicTiles.animated = false
+            func names(_ n: Int) -> Projects {
+                Projects([L("Plant the hedge", "Hecke pflanzen"), L("Repair the fence and paint it before the winter comes", "Zaun reparieren und streichen, bevor der Winter kommt"), L("Order seeds", "Samen bestellen"),
+                          L("Build a raised bed", "Hochbeet bauen"), L("Clean the shed", "Schuppen aufräumen"), L("Compare mowers", "Rasenmäher vergleichen"), L("Rain barrel", "Regentonne")].prefix(n).map { $0 }, since: Days.adding(-3, to: plan.day))
+            }
+            replaceForTesting(Topics([Topic(id: "bild", title: L("Garden", "Garten"), projects: names(7))]))
+            let tile = topicTiles.tileForTesting("bild")
+            picture("thema", tile?.view)
+            for p in topics.items[0].projects.items.prefix(3) { markProject(id: p.id) }
+            picture("thema-lila", tile?.view)
+            tile?.view.list.hoverForTesting(0, onClose: true)
+            picture("thema-maus", tile?.view)
+            tile?.view.list.hoverForTesting(nil)
+            markProject(id: topics.items[0].projects.items[3].id)
+            picture("thema-hinweis", tile?.view)
+            tile?.view.list.beginEditing(.title)
+            picture("thema-eingabe", tile?.view)
+            tile?.view.list.finishEditing(commit: false)
+            replaceForTesting(Topics([Topic(id: "bild", title: L("Garden", "Garten"), projects: names(2))]))
+            picture("thema-kurz", tile?.view)
+            replaceForTesting(Topics())
+        }
         settings.open(below: view.window?.frame ?? .zero, makeKey: false)
         picture("einstellungen", settings.viewForTesting)
         replaceForTesting(Self.plan(titles, done: [0], then: [Self.dentist]))
@@ -1305,6 +1543,14 @@ extension AppDelegate {
             mini.period = .month
             mini.mosaic.hoverForTesting(12)
             picture("mini-maus", mini)
+            for p in [Period.days, .month] {
+                mini.period = p
+                let open = mini.mosaic.items.indices.filter { !mini.mosaic.items[$0].todo.steps.isEmpty }
+                for side in 0..<3 {
+                    if let i = open.first { mini.mosaic.hoverForTesting(i, side: side) }
+                    picture("mini-seite-\(p.rawValue)-\(side)", mini)
+                }
+            }
             mini.period = before
             replaceForTesting(History())
             replaceForTesting(DayPlan(day: plan.day))

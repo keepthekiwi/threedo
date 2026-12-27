@@ -8,12 +8,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     let settings = SettingsController()
     let past = HistoryController()
     let triangles = TrianglesController()
+    let topicTiles = TopicsController()
     private(set) var focus = FocusWatch()
     private var focusTimer: Timer?
     private var file: PlanFile?
     private var historyFile: HistoryFile?
     private var projectsFile: ProjectsFile?
     private(set) var projects = Projects()
+    private var topicsFile: TopicsFile?
+    private(set) var topics = Topics()
     /// Seit dem Aufklappen der "Vortage" Nachgetragenes. Es bleibt so lange stehen.
     private var justDone: Set<String> = []
     /// Nur in der Testfassung, die nichts speichert.
@@ -43,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
             projectsFile = ProjectsFile(url: folder.appendingPathComponent("projekte.json"))
             projects = projectsFile?.load() ?? Projects()
             if projects.fillDates(DayPlan.dayKey(Date())) { try? projectsFile?.save(projects) }
+            topicsFile = TopicsFile(url: folder.appendingPathComponent("themen.json"))
+            topics = topicsFile?.load()?.withoutEmpty ?? Topics()
         }
         Language.chosen = Prefs.shared.language
         island.actions = self
@@ -54,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         past.source = source
         triangles.source = source
         triangles.actions = self
+        topicTiles.actions = self
+        topicTiles.otherFrames = { [weak self] in [self?.widget.settingsAnchor, self?.triangles.frame].compactMap { $0 } }
         past.onToggle = { [weak self] in self?.toggle(day: $0, id: $1) }
         settings.onQuit = { [weak self] in self?.quit() }
         settings.onChange = { [weak self] in self?.applyPrefs() }
@@ -96,9 +103,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         settings.close()
         island.enabled = false
         widget.enabled = false
+        topicTiles.enabled = false
         // Ist das Speichern vorhin gescheitert, etwa weil die Festplatte voll war, ist dies der letzte Versuch.
         try? file?.save(plan)
         try? projectsFile?.save(projects)
+        // Wer nie ein Thema angelegt hat, bekommt auch keine Datei dafür.
+        if topicsChangedOnce { try? topicsFile?.save(topics.withoutEmpty) }
     }
 
     private func applyPrefs() {
@@ -107,9 +117,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         // Beim Einschalten rücken früher markierte Projekte wieder nach oben.
         if prefs.markProjects, projects.groupMarked() { projectsChanged() } else { publishProjects() }
         publishPlan()
+        // Untertodos ein oder aus gilt auch für die Dreiecke.
+        past.refresh()
+        triangles.refresh()
         island.enabled = prefs.showIsland
         widget.enabled = prefs.showWidget
         triangles.enabled = prefs.showTriangles
+        if prefs.markProjects, topics.groupMarked() { topicsChanged() } else { publishTopics() }
+        island.offersTopics = prefs.showTopics
+        // Nach den anderen Widgets, damit ein Ersatzplatz sie nicht verdeckt.
+        topicTiles.enabled = prefs.showTopics
         // Der Schalter für die Nachbarschaft wirkt nur bei eingeschalteter Insel.
         island.followNeighbor = prefs.followNeighbor
         syncFocus()
@@ -121,6 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         island.enabled = false
         widget.enabled = false
         triangles.enabled = false
+        topicTiles.enabled = false
         clearHint()
         nextQuestion()
         applyPrefs()
@@ -160,11 +178,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     }
 
     func rename(id: String, to title: String) {
-        if projects.rename(id: id, to: title) { projectsChanged() } else if plan.rename(id: id, to: title) { changed() }
+        if projects.rename(id: id, to: title) { projectsChanged() } else if topics.rename(id: id, to: title) { topicsChanged() } else if plan.rename(id: id, to: title) { changed() }
     }
 
     func move(id: String, onto target: String) {
-        if projects.move(id: id, onto: target, grouped: Prefs.shared.markProjects) { projectsChanged() } else if plan.move(id: id, onto: target) { changed() }
+        let grouped = Prefs.shared.markProjects
+        if projects.move(id: id, onto: target, grouped: grouped) { projectsChanged() } else if topics.change(project: id, { $0.move(id: id, onto: target, grouped: grouped) }) { topicsChanged() } else if plan.move(id: id, onto: target) { changed() }
     }
 
     func remove(id: String) {
@@ -172,22 +191,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
             projects.remove(id: id)
             return projectsChanged()
         }
+        if topics.remove(id: id) {
+            if !topics.contains(id) { Prefs.shared.setTopicTopLeft(id, nil) }
+            return topicsChanged()
+        }
         plan.remove(id: id)
         changed()
+        // Kam es aus den Vortagen mit, steht es jetzt wieder dort.
+        publishPast()
     }
 
     // MARK: Projekte
 
-    func addProject(_ title: String) {
-        if projects.add(title, on: DayPlan.dayKey(Date())) { projectsChanged() }
+    func addProject(_ title: String, topic: String?) {
+        if let topic {
+            if topics.addProject(title, to: topic, on: DayPlan.dayKey(Date())) { topicsChanged() }
+        } else if projects.add(title, on: DayPlan.dayKey(Date())) { projectsChanged() }
     }
 
     func markProject(id: String) {
         // Ein neuer Tag beginnt mit den Vorschlägen, auch wenn der Klick ihn erst einläutet.
         rollDay()
+        let full = L("Three are already marked", "Drei sind schon markiert")
         if projects.toggleMark(id: id) { projectsChanged() } else if projects.contains(id) {
-            show(hint: L("Three are already marked", "Drei sind schon markiert"))
+            show(hint: full)
+        } else if topics.change(project: id, { $0.toggleMark(id: id) }) { topicsChanged() } else if let topic = topics.owner(of: id) {
+            show(hint: full, topic: topic)
         }
+    }
+
+    // MARK: Themen
+
+    private var topicsChangedOnce = false
+
+    /// Das neue Widget ist gleich bereit für seine Überschrift. Bleibt es leer, verschwindet es wieder.
+    func addTopic(near frame: NSRect) {
+        guard Prefs.shared.showTopics else { return }
+        let id = topics.add()
+        topicTiles.reservePlace(for: id, near: frame)
+        publishTopics()
+        topicTiles.beginNew(id)
+    }
+
+    private func topicsChanged() {
+        topicsChangedOnce = true
+        publishTopics()
+        do { try topicsFile?.save(topics.withoutEmpty) } catch { show(hint: L("Could not save", "Speichern fehlgeschlagen")) }
+    }
+
+    private func publishTopics() {
+        topicTiles.day = plan.day
+        topicTiles.topics = Prefs.shared.markProjects ? topics : topics.unmarked
     }
 
     private func projectsChanged() {
@@ -229,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         let shown = Prefs.shared.showSteps ? plan : plan.withoutSteps
         island.plan = shown
         widget.plan = shown
+        topicTiles.day = plan.day
     }
 
     /// Eine andere Frage für die leere Liste, in Insel und Widget dieselbe.
@@ -305,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
 
     /// Im Speicher bleibt nur, was offen ist, nicht der ganze Verlauf.
     private func publishPast() {
-        let past = history.leftOpen(before: plan.day, keeping: justDone)
+        let past = history.leftOpen(before: plan.day, keeping: justDone, current: Set(plan.todos.map(\.id)))
         island.past = past
         widget.past = past
     }
@@ -318,8 +373,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     @discardableResult
     private func rollDay() -> Bool { roll(to: DayPlan.dayKey(Date())) }
 
-    /// Ein neuer Tag: Der bisherige kommt in den Verlauf, erst danach beginnt die Liste leer. Lässt er sich nicht
-    /// aufheben, bleibt er stehen, damit nichts verloren geht. Der nächste Klick versucht es wieder.
+    /// Ein neuer Tag: Der bisherige kommt in den Verlauf, erst danach beginnt die Liste neu,
+    /// nur mit dem, was im Fokus ist. Lässt er sich nicht aufheben, bleibt er stehen, damit nichts verloren geht. Der nächste Klick versucht es wieder.
     @discardableResult
     private func roll(to today: String) -> Bool {
         guard plan.day != today else { return true }
@@ -364,11 +419,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         island.rebuild()
         widget.layout()
         triangles.layout()
+        topicTiles.screensChanged()
     }
 
-    private func show(hint: String) {
-        island.hint = hint
-        widget.hint = hint
+    /// Mit `topic` erscheint der Hinweis nur im Widget dieses Themas.
+    private func show(hint: String, topic: String? = nil) {
+        if let topic { topicTiles.show(hint: hint, in: topic) } else {
+            island.hint = hint
+            widget.hint = hint
+        }
         NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(clearHint), object: nil)
         perform(#selector(clearHint), with: nil, afterDelay: 2.5)
     }
@@ -376,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     @objc private func clearHint() {
         island.hint = nil
         widget.hint = nil
+        topicTiles.show(hint: nil)
     }
 
     /// Nur für Prüfungen.
@@ -386,6 +446,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     func replaceForTesting(_ projects: Projects) {
         self.projects = projects
         projectsChanged()
+    }
+    func replaceForTesting(_ topics: Topics) {
+        self.topics = topics
+        topicsChanged()
     }
     func replaceForTesting(_ history: History) {
         historyForTesting = history

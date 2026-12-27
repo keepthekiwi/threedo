@@ -19,6 +19,15 @@ import Testing
         #expect(ListItem.items(for: kept, today: today, open: false, offset: 0) == [.section(.past, count: 2, open: false)])
     }
 
+    @Test func imFokusZaehltNurDerJuengsteTag() {
+        func plan(_ key: String, done: Bool) -> DayPlan { DayPlan(day: key, todos: [Todo(id: "x", title: "x", done: done), Todo(id: key, title: key, done: true)]) }
+        let open = History(days: ["2026-12-20", "2026-12-21", "2026-12-22"].map { plan($0, done: false) })
+        #expect(open.leftOpen(before: today).map(\.day) == ["2026-12-22"])
+        #expect(open.leftOpen(before: today, current: ["x"]).isEmpty)
+        // Am letzten Tag geschafft: Auch die Tage davor zählen nicht mehr als offen.
+        #expect(History(days: [plan("2026-12-21", done: false), plan("2026-12-22", done: true)]).leftOpen(before: today).isEmpty)
+    }
+
     @Test func trennlinieJeWoche() {
         let past = History(days: [day("2026-12-13", ["c"]), day("2026-12-20", ["b"]), day("2026-12-21", ["a"])]).leftOpen(before: today)
         #expect(ListItem.items(for: past, today: today, open: true, offset: 0) == [

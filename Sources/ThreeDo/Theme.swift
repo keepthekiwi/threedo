@@ -9,12 +9,14 @@ enum Theme {
                 blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
     }
 
-    /// Offene Todos.
+    /// Offene Todos. Fast so hell wie das Grün, deshalb unterscheidet auch die Form: offen ein Rahmen, erledigt gefüllt.
     static let open = rgb(0x64B5FF)
     /// Erledigte Todos.
     static let done = rgb(0x30D158)
     /// Lila: im Fokus, und im Rückblick erst nachträglich abgehakt.
     static let late = rgb(0xBF5AF2)
+    /// Offene Untertodos: in ihrer Zeile und als Seite im Dreieck ihres Todos.
+    static let step = rgb(0xFF6FAE)
     /// Hinweis, dass die Regel etwas nicht zulässt.
     static let notice = rgb(0xFF9F0A)
     static let island = NSColor.black
@@ -26,6 +28,8 @@ enum Theme {
     /// Fläche hinter den ersten fünf Projekten.
     static let top = rgb(0x64B5FF, alpha: 0.30)
     static let faint = NSColor(white: 1, alpha: 0.22)
+    /// Rahmen eines Platzes, für den es noch kein Todo gibt, in Insel, Liste und Widget. Heller als `faint`, sonst wäre er kaum zu sehen.
+    static let free = NSColor(white: 1, alpha: 0.45)
     static let textPrimary = NSColor.white
     static let textSecondary = rgb(0x98989F)
 
@@ -100,46 +104,86 @@ enum Draw {
     }
 
     /// Der Kreis eines Todos: offen ein Ring, erledigt gefüllt mit Haken (nicht nur über die Farbe zu unterscheiden).
-    /// Gibt es Untertodos, stehen sie als drei winzige Dreiecke darin.
+    /// Gibt es Untertodos, steht ein Dreieck darin, siehe `frame`.
     static func todoMark(center: CGPoint, done: Bool, mark: Int = 0, steps: [Slot] = [], scale: CGFloat = 1, color: NSColor = Theme.done) {
         if done {
             disc(center: center, diameter: 16 * scale, color: color)
             check(center: center, scale: scale, color: .black)
         } else {
-            ring(center: center, diameter: 14.5 * scale, lineWidth: 1.5 * scale, color: mark > 0 ? Theme.late : Theme.open)
+            let color = mark > 0 ? Theme.late : Theme.open
+            ring(center: center, diameter: 14.5 * scale, lineWidth: 1.5 * scale, color: color)
             if !steps.isEmpty {
-                let side = 6.6 * scale, height = side * 0.866
+                let side = 8.2 * scale, height = side * 0.866
                 // Der Schwerpunkt des Dreiecks liegt in der Mitte des Kreises.
-                parts(steps, x: center.x - side / 2, bottom: center.y + height / 3, side: side, tipUp: true, line: 0.5 * scale, small: true)
+                frame(steps, corners(center.x - side / 2, center.y + 0.4 * scale + height / 3, side, true), free: Theme.faint, line: scale)
                 // Der innere Ring des angehefteten Todos rückt nach außen und macht ihnen Platz.
                 if mark == 2 { ring(center: center, diameter: 18.5 * scale, lineWidth: 1 * scale, color: Theme.late) }
             } else if mark == 2 { ring(center: center, diameter: 8 * scale, lineWidth: 1.5 * scale, color: Theme.late) }
         }
     }
 
-    /// Das Dreieck eines Untertodos in der Liste: offen ein Umriss, erledigt gefüllt.
-    static func stepMark(center c: CGPoint, done: Bool, color: NSColor? = nil) {
-        let side: CGFloat = 9, h = side * 0.866
-        shape([CGPoint(x: c.x - side / 2, y: c.y + h / 2), CGPoint(x: c.x, y: c.y - h / 2), CGPoint(x: c.x + side / 2, y: c.y + h / 2)],
-              color ?? (done ? Theme.done : Theme.open), filled: done, line: 1.4)
-    }
-
-    /// Ein Dreieck aus drei kleinen, eines in jeder Ecke. Das erste sitzt in der einzelnen Ecke, wenn die Spitze oben ist,
-    /// sonst links oben.
-    private static func parts(_ slots: [Slot], x: CGFloat, bottom: CGFloat, side: CGFloat, tipUp: Bool, line: CGFloat, small: Bool = false) {
-        let part = side * 0.46, h = side * 0.866, ph = part * 0.866, top = bottom - h
-        let left = x, middle = x + (side - part) / 2, right = x + side - part
-        let places = tipUp ? [(middle, top + ph), (left, bottom), (right, bottom)] : [(left, top + ph), (right, top + ph), (middle, bottom)]
-        for (slot, place) in zip(slots, places) {
-            // Im Kreis wäre ein Umriss zu fein: Freies ist dort nur angedeutet.
-            if small, slot == .free {
-                shape(corners(place.0, place.1, part, tipUp), Theme.faint, line: line)
-            } else {
-                triangle(slot, x: place.0, bottom: place.1, side: part, tipUp: tipUp, line: line)
-            }
+    /// Das Dreieck eines Untertodos in der Liste. Hervorgehoben ist die Seite `side`, für die es im Dreieck seines Todos
+    /// steht, ohne Angabe gilt die Farbe für alle drei. Im Fokus ist sie lila, angeheftet steht dazu ein Punkt in der Mitte.
+    static func stepMark(center c: CGPoint, side: Int? = nil, done: Bool = false, mark: Int = 0, color: NSColor? = nil) {
+        let color = color ?? (done ? Theme.done : mark > 0 ? Theme.late : Theme.step)
+        guard let side else {
+            let length: CGFloat = 9, h = length * 0.866
+            return shape(corners(c.x - length / 2, c.y + h / 2, length, true), color, filled: false, line: 1.4)
         }
+        let length: CGFloat = 11, points = corners(c.x - length / 2, c.y + length * 0.433, length, true)
+        for i in 0..<3 where i != side { edge(i, of: points, Theme.faint, line: 1.3) }
+        edge(side, of: points, color, line: 2)
+        // Im Schwerpunkt, wie der innere Ring beim angehefteten Todo.
+        if mark == 2, !done { disc(center: CGPoint(x: c.x, y: c.y + length * 0.144), diameter: 3, color: color) }
     }
 
+    /// Ein offenes Todo mit Untertodos: ein Rahmen, bei dem jede Seite für eines steht, pink offen, lila im Fokus und grün erledigt. Das erste
+    /// ist die linke Seite, das zweite die rechte, das dritte die Grundseite. Seiten ohne Untertodo bekommen die Farbe `free`.
+    /// Sind alle angelegten erledigt, ist das Dreieck gefüllt.
+    static func frame(_ slots: [Slot], _ points: [CGPoint], free: NSColor, line: CGFloat, alpha: CGFloat = 1) {
+        if allDone(slots) { return shape(points, Theme.done.withAlphaComponent(alpha), line: line) }
+        func sides(_ color: NSColor, _ belongs: (Slot) -> Bool) {
+            let sides = (0..<3).filter { belongs(slots.indices.contains($0) ? slots[$0] : .free) }
+            within(sides, of: points) { shape(points, color, filled: false, line: line) }
+        }
+        sides(free) { $0 == .free }
+        sides(Theme.step.withAlphaComponent(alpha)) { $0 == .open }
+        sides(Theme.late.withAlphaComponent(alpha)) { $0 == .focus }
+        sides(Theme.done.withAlphaComponent(alpha)) { $0 == .done }
+    }
+
+    static func allDone(_ slots: [Slot]) -> Bool { !slots.contains { $0 == .open || $0 == .focus } }
+
+    /// Zeichnet nur an diesen Seiten. Die Grenze läuft von der Mitte durch die Ecken, so treffen sich zwei Farben genau dort.
+    private static func within(_ sides: [Int], of points: [CGPoint], draw: () -> Void) {
+        guard !sides.isEmpty else { return }
+        let middle = CGPoint(x: (points[0].x + points[1].x + points[2].x) / 3, y: (points[0].y + points[1].y + points[2].y) / 3)
+        let area = NSBezierPath()
+        for i in sides {
+            area.move(to: middle)
+            // Weit über die Ecken hinaus, damit auch die runden Enden der Linie dazugehören.
+            for corner in [points[i], points[(i + 1) % 3]] { area.line(to: CGPoint(x: middle.x + (corner.x - middle.x) * 3, y: middle.y + (corner.y - middle.y) * 3)) }
+            area.close()
+        }
+        NSGraphicsContext.saveGraphicsState()
+        area.addClip()
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// Eine Seite, an beiden Enden etwas kürzer, damit sich die drei einzeln erkennen lassen.
+    static func edge(_ i: Int, of points: [CGPoint], _ color: NSColor, line: CGFloat) {
+        let a = points[i], b = points[(i + 1) % 3], cut: CGFloat = 0.1
+        let path = NSBezierPath()
+        path.move(to: CGPoint(x: a.x + (b.x - a.x) * cut, y: a.y + (b.y - a.y) * cut))
+        path.line(to: CGPoint(x: b.x + (a.x - b.x) * cut, y: b.y + (a.y - b.y) * cut))
+        path.lineWidth = line
+        path.lineCapStyle = .round
+        color.setStroke()
+        path.stroke()
+    }
+
+    /// Links, Spitze, rechts.
     private static func corners(_ x: CGFloat, _ bottom: CGFloat, _ side: CGFloat, _ tipUp: Bool) -> [CGPoint] {
         let top = bottom - side * 0.866, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
         return [CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)]
@@ -177,8 +221,8 @@ enum Draw {
     }
 
     /// Die Anzeige neben der Aussparung: drei Dreiecke, jedes zweite auf der Spitze. Jedes steht für eines der drei Todos des Tages:
-    /// offen blau, erledigt grün, noch frei nur ein blauer Umriss. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
-    /// Ein Todo mit Untertodos setzt sich aus drei kleinen zusammen, je Untertodo eines, bis es abgehakt ist.
+    /// erledigt grün gefüllt, offen nur ein blauer Rahmen, noch frei ein grauer. Sind die drei geschafft, werden sie zu einer Fläche mit Haken.
+    /// Bei einem offenen Todo mit Untertodos steht jede Seite für eines, siehe `frame`.
     /// Jeder Zusatz hängt ein halb so großes an, für das dasselbe gilt.
     /// Für eine Ansicht, deren y-Achse nach unten zeigt.
     static func badge(center c: CGPoint, plan: DayPlan) {
@@ -193,7 +237,7 @@ enum Draw {
                 if steps.isEmpty {
                     triangle(slot, x: x, bottom: bottom, side: badgeSide, tipUp: i % 2 == 0, line: 1.5)
                 } else {
-                    parts(steps, x: x, bottom: bottom, side: badgeSide, tipUp: i % 2 == 0, line: 0.9)
+                    frame(steps, corners(x, bottom, badgeSide, i % 2 == 0), free: plan.base[i].mark > 0 ? Theme.late : Theme.open, line: 1.5)
                 }
             }
         }
@@ -212,11 +256,12 @@ enum Draw {
 
     private static func triangle(_ slot: Slot, x: CGFloat, bottom: CGFloat, side: CGFloat, tipUp: Bool, line: CGFloat) {
         let color = switch slot {
-        case .open, .free: Theme.open
+        case .free: Theme.free
+        case .open: Theme.open
         case .focus: Theme.late
         case .done, .trio: Theme.done
         }
-        shape(corners(x, bottom, side, tipUp), color, filled: slot != .free, line: line)
+        shape(corners(x, bottom, side, tipUp), color, filled: slot == .done || slot == .trio, line: line)
     }
 
     /// Drei geschaffte Dreiecke als eine Fläche mit Haken.
