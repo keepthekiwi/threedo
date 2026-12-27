@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     /// Eine angefangene Eingabe wird beim Beenden übernommen.
     func applicationWillTerminate(_ notification: Notification) {
         settings.close()
+        SoundPlayer.shared.stop()
         island.enabled = false
         widget.enabled = false
         topicTiles.enabled = false
@@ -146,25 +147,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
 
     // MARK: Plan
 
-    func toggle(id: String) {
+    func toggle(id: String) { tick(id, animated: true) }
+
+    /// `animated`: Dort, wo geklickt wurde, läuft die Bewegung zum Haken.
+    private func tick(_ id: String, animated: Bool) {
         guard rollDay() else { return }
         // Hat der Klick selbst den neuen Tag eingeläutet, gibt es das Todo nicht mehr.
         guard plan.todos.contains(where: { $0.id == id }) else { return }
         if plan.toggle(id: id) {
-            if plan.todos.contains(where: { $0.id == id && $0.done }) { focus.didTick(at: Date()) }
+            if plan.todos.contains(where: { $0.id == id && $0.done }) {
+                focus.didTick(at: Date())
+                SoundPlayer.shared.tick(plan.completesThree(id) ? .finale(.short) : .todo, animated: animated)
+            } else { SoundPlayer.shared.stop() }
             changed()
         } else { show(hint: L("Three are already open", "Es sind schon drei offen")) }
     }
 
     /// Ohne Blick auf den Kalender, wie `rename`: Über Mitternacht gehört der Text noch zum alten Tag.
     func addStep(_ title: String, to id: String) {
-        if plan.addStep(title, to: id) { changed() }
+        if plan.addStep(title, to: id) { changed() } else if projects.addStep(title, to: id) { projectsChanged() } else if topics.change(project: id, { $0.addStep(title, to: id) }) { topicsChanged() }
     }
 
     func toggleStep(id: String) {
-        guard rollDay(), plan.toggleStep(id: id) else { return }
-        if plan.step(id)?.done == true { focus.didTick(at: Date()) }
+        guard rollDay() else { return }
+        guard plan.toggleStep(id: id) else { return toggleProjectStep(id) }
+        if plan.step(id)?.done == true {
+            focus.didTick(at: Date())
+            SoundPlayer.shared.tick(.step, animated: true)
+        } else { SoundPlayer.shared.stop() }
         changed()
+    }
+
+    /// Bei Projekten zählt der Haken nicht für die Frage "Fokus?", denn dort geht es um die drei des Tages.
+    private func toggleProjectStep(_ id: String) {
+        let done: Bool
+        if projects.toggleStep(id: id) {
+            done = projects.step(id)?.done == true
+            projectsChanged()
+        } else if topics.change(project: id, { $0.toggleStep(id: id) }) {
+            done = topics.items.contains { $0.projects.step(id)?.done == true }
+            topicsChanged()
+        } else { return }
+        if done { SoundPlayer.shared.tick(.step, animated: true) } else { SoundPlayer.shared.stop() }
     }
 
     func cycleMark(id: String) {
@@ -241,7 +265,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
 
     private func publishTopics() {
         topicTiles.day = plan.day
-        topicTiles.topics = Prefs.shared.markProjects ? topics : topics.unmarked
+        let shown = Prefs.shared.markProjects ? topics : topics.unmarked
+        topicTiles.topics = Prefs.shared.showSteps ? shown : shown.withoutSteps
     }
 
     private func projectsChanged() {
@@ -250,7 +275,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     }
 
     private func publishProjects() {
-        let shown = Prefs.shared.markProjects ? projects : projects.unmarked
+        var shown = Prefs.shared.markProjects ? projects : projects.unmarked
+        if !Prefs.shared.showSteps { shown = shown.withoutSteps }
         island.projects = shown
         widget.projects = shown
     }
@@ -342,10 +368,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     /// Klick im Rückblick oder in "Vortage": heute wie in der Liste, an vergangenen Tagen als Nachtrag.
     func toggle(day: String, id: String) {
         guard rollDay() else { return }
-        guard day != plan.day else { return toggle(id: id) }
+        guard day != plan.day else { return tick(id, animated: false) }
         var history = history
         guard history.toggleLate(day: day, id: id) else { return }
         do { try save(history) } catch { return show(hint: L("Could not save", "Speichern fehlgeschlagen")) }
+        if history.day(day)?.todos.contains(where: { $0.id == id && $0.done }) == true { SoundPlayer.shared.tick(.todo, animated: false) } else { SoundPlayer.shared.stop() }
         justDone.insert(id)
         publishPast()
         past.refresh()

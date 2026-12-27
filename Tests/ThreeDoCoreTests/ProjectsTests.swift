@@ -21,6 +21,32 @@ import Testing
         #expect(again == p)
     }
 
+    @Test func hoechstensDreiUntertodosJeProjekt() throws {
+        var p = Projects(["a", "b"])
+        let (a, b) = (p.items[0].id, p.items[1].id)
+        let added = ["1", " 2 ", "", "3", "4"].map { p.addStep($0, to: a) }
+        #expect(added == [true, true, false, true, false] && p.items[0].steps.map(\.title) == ["1", "2", "3"])
+        let one = p.items[0].steps[0].id, two = p.items[0].steps[1].id
+        p.toggleStep(id: one)
+        p.rename(id: two, to: "zwei")
+        #expect(p.step(one)?.done == true && p.step(two)?.title == "zwei" && p.contains(two) && Slot.sides(of: p.items[0].steps) == [.done, .open, .open])
+        let again = try JSONDecoder().decode(Projects.self, from: JSONEncoder().encode(p))
+        #expect(again == p && p.withoutSteps.items.allSatisfy(\.steps.isEmpty) && p.unmarked == p)
+        let old = try JSONDecoder().decode(Projects.self, from: Data(#"{"items":[{"id":"1","title":"alt","marked":true}]}"#.utf8))
+        #expect(old.items[0].steps.isEmpty && old.items[0].marked)
+        // Zu sehen sind sie nur bei geöffneten Projekten. Voll gibt es keine Zeile für ein weiteres.
+        func rows(_ open: Set<String>, addsTo: String? = nil) -> [ListItem] { Array(ListItem.items(for: p, open: true, offset: 0, steps: open, addsTo: addsTo).dropFirst().dropLast()) }
+        let main = p.items.map { ListItem.project($0, top: true) }, steps = p.items[0].steps.map { ListItem.step($0, of: a) }
+        #expect(rows([]) == main && rows([a, b]) == [main[0]] + steps + [main[1]] && rows([b], addsTo: b) == main + [.addStep(b)])
+        p.remove(id: two)
+        #expect(p.items.count == 2 && p.items[0].steps.count == 2 && p.canAddStep(to: a))
+        var t = Topics([Topic(id: "t", title: "Garten", projects: p)])
+        let ticked = t.change(project: one) { $0.toggleStep(id: one) }, renamed = t.rename(id: one, to: "eins"), gone = t.remove(id: one)
+        #expect(ticked && renamed && gone && t.owner(of: a) == "t" && t.items[0].projects.items[0].steps.map(\.title) == ["3"])
+        t.remove(id: a)
+        #expect(t.items[0].projects.items.map(\.id) == [b])
+    }
+
     @Test func zugeklapptNurDieUeberschrift() {
         let p = Projects(["a", "b"])
         #expect(ListItem.items(for: p, open: false, offset: 0) == [.section(.projects, count: 2, open: false)])

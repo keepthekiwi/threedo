@@ -95,6 +95,11 @@ public struct DayPlan: Codable, Equatable, Sendable {
     /// das, sobald gar nichts mehr offen ist.
     public var isMainDone: Bool { !todos.isEmpty && (openCount == 0 || (base.count >= Self.limit && base.allSatisfy(\.done))) }
 
+    /// Mit diesem Todo sind alle drei des Tages geschafft. Weniger als drei oder ein Zusatz zählen nicht.
+    public func completesThree(_ id: String) -> Bool {
+        base.count >= Self.limit && base.allSatisfy(\.done) && base.contains { $0.id == id }
+    }
+
     /// Drei oder mehr sind offen: kein neuer Zusatz, und bei Zusätzen lässt sich kein Haken zurücknehmen.
     public var isFull: Bool { openCount >= Self.limit }
 

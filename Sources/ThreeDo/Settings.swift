@@ -116,9 +116,21 @@ final class QuestionListView: NSView, NSViewToolTipOwner {
     }
 }
 
+private extension SoundProfile {
+    var name: String {
+        switch self {
+        case .updraft: L("Updraft", "Aufwind")
+        case .glow: L("Glow", "Leuchten")
+        case .shimmer: L("Shimmer", "Schimmer")
+        case .wave: L("Wave", "Welle")
+        case .pulse: L("Pulse", "Puls")
+        }
+    }
+}
+
 @MainActor
 final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate {
-    private enum Option: Int { case island = 1, widget, follow, login, focus, triangles, projects, steps, topics }
+    private enum Option: Int { case island = 1, widget, follow, login, focus, triangles, projects, steps, topics, sound }
 
     private var panel: SettingsPanel?
     private var switches: [Option: NSSwitch] = [:]
@@ -127,6 +139,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     private var minutes: [NSTextField] = []
     private var questionList: QuestionListView?
     private var languageChoice: ChoiceView?
+    private var soundChoice: ChoiceView?
     private var newQuestion: NSTextField?
     private(set) var focusDemo: FocusDemo?
     private(set) var projectDemo: ProjectDemo?
@@ -212,7 +225,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         row(L("Desktop widget", "Desktop-Widget"), sub: L("Your to-dos on the desktop", "Deine Todos auf dem Schreibtisch"), .widget)
         row(L("Triangles widget", "Dreiecke-Widget"), sub: L("Your week, month or year at a glance", "Woche, Monat oder Jahr auf einen Blick"), .triangles)
         row(L("Topic widgets", "Themen-Widgets"), sub: L("Create one with the (+) next to the gear", "Mit (+) neben dem Zahnrad anlegen"), .topics)
-        row(L("Sub-to-dos", "Untertodos"), sub: L("Up to three small steps for each of the three", "Bis zu drei kleine Schritte für jedes der drei"), .steps)
+        row(L("Sub-to-dos", "Untertodos"), sub: L("Up to three small steps per to-do and project", "Bis zu drei kleine Schritte je Todo und Projekt"), .steps)
         divider()
         group(L("Focus", "Fokus"))
         let demo = FocusDemo(frame: NSRect(x: x + 16, y: y + 2, width: Self.column - 32, height: FocusDemo.height))
@@ -246,6 +259,16 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             }
             y += 28
         }
+        y += 6
+        divider()
+        group(L("Sound", "Ton"))
+        row(L("When checking off", "Beim Abhaken"), sub: L("With a finale once all three are done", "Mit Finale, wenn alle drei geschafft sind"), .sound)
+        let sounds = ChoiceView(labels: SoundProfile.allCases.map(\.name), gap: 0)
+        sounds.frame = NSRect(x: x + 16, y: y, width: Self.column - 32, height: 24)
+        sounds.onPick = { [weak self] in self?.pick(SoundProfile.allCases[$0]) }
+        bg.addSubview(sounds)
+        soundChoice = sounds
+        y += 34
         let leftBottom = y + 6
 
         // Rechte Spalte.
@@ -352,8 +375,19 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         }
     }
 
+    /// Jeder Klick spielt den Klang vor, auch auf den schon gewählten.
+    private func pick(_ profile: SoundProfile) {
+        guard Prefs.shared.soundOn else { return }
+        Prefs.shared.soundProfile = profile
+        sync()
+        SoundPlayer.shared.play(.preview(Celebration.finale))
+    }
+
     private func sync() {
         let prefs = Prefs.shared
+        switches[.sound]?.state = prefs.soundOn ? .on : .off
+        soundChoice?.selected = SoundProfile.allCases.firstIndex(of: prefs.soundProfile) ?? 0
+        soundChoice?.alphaValue = prefs.soundOn ? 1 : 0.4
         switches[.island]?.state = prefs.showIsland ? .on : .off
         switches[.widget]?.state = prefs.showWidget ? .on : .off
         switches[.triangles]?.state = prefs.showTriangles ? .on : .off
@@ -393,6 +427,9 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             prefs.showSteps = on
         case .topics:
             prefs.showTopics = on
+        case .sound:
+            prefs.soundOn = on
+            if on { SoundPlayer.shared.play(.todo) } else { SoundPlayer.shared.stop() }
         case .focus:
             prefs.focusOn = on
             onFocusChange?()
@@ -404,7 +441,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             }
         }
         sync()
-        if option != .login, option != .focus { onChange?() }
+        if ![.login, .focus, .sound].contains(option) { onChange?() }
     }
 
     /// Übernimmt eine Zeit mit Return, Tab oder Klick daneben. Unlesbares fällt auf den alten Wert zurück.
@@ -449,6 +486,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     /// denn das Schließen kann aus einem seiner Knöpfe kommen.
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? SettingsPanel else { return }
+        // Die Hörprobe dauert ein paar Sekunden und soll das Fenster nicht überleben.
+        SoundPlayer.shared.stopPreview()
         // Eine angefangene Eingabe übernehmen.
         closing.makeFirstResponder(nil)
         DispatchQueue.main.async {
@@ -458,6 +497,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
                 self.minutes = []
                 self.questionList = nil
                 self.languageChoice = nil
+                self.soundChoice = nil
                 self.newQuestion = nil
                 self.focusDemo = nil
                 self.projectDemo = nil
@@ -477,5 +517,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     var minutesForTesting: [NSTextField] { minutes }
     var newQuestionForTesting: NSTextField? { newQuestion }
     var languageForTesting: ChoiceView? { languageChoice }
+    var soundForTesting: (choice: ChoiceView?, toggle: NSSwitch?) { (soundChoice, switches[.sound]) }
     var questionListForTesting: QuestionListView? { questionList }
 }

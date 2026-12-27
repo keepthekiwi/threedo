@@ -184,7 +184,7 @@ enum Draw {
     }
 
     /// Links, Spitze, rechts.
-    private static func corners(_ x: CGFloat, _ bottom: CGFloat, _ side: CGFloat, _ tipUp: Bool) -> [CGPoint] {
+    static func corners(_ x: CGFloat, _ bottom: CGFloat, _ side: CGFloat, _ tipUp: Bool) -> [CGPoint] {
         let top = bottom - side * 0.866, (base, tip) = tipUp ? (bottom, top) : (top, bottom)
         return [CGPoint(x: x, y: base), CGPoint(x: x + side / 2, y: tip), CGPoint(x: x + side, y: base)]
     }

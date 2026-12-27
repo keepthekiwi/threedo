@@ -13,20 +13,21 @@ final class Celebration: PieceView {
     /// Belohnung für ein abgehaktes Todo. `mark` ist die Mitte des Kreises, `row` die Zeile, beides in Koordinaten von `view`.
     /// Ist damit das letzte der drei Haupttodos geschafft, folgt das Finale über `area`, ausgehend von den Kreisen `marks`.
     static func play(for id: String, in plan: DayPlan, view: NSView, mark: CGPoint, row: NSRect, marks: [CGPoint], area: NSRect, scale: CGFloat = 1) {
-        let base = plan.base
-        let isLast = base.count >= DayPlan.limit && base.allSatisfy(\.done) && base.contains { $0.id == id }
         run(in: view) { v, layer in
             v.cheer(layer, mark, row, scale)
-            if isLast { v.build(layer, marks, area, after: 0.75) }
+            if plan.completesThree(id) { v.build(layer, marks, area, after: buildsAfter) }
         }
     }
 
     /// Belohnung für ein abgehaktes Untertodo: Sein Dreieck dreht sich und rastet grün ein, dann fliegt die Seite, für die es
-    /// steht, in das Dreieck seines Todos. `line` und `parent` sind die beiden Zeilen, `before` zeigt sie vor dem Haken.
-    static func playStep(side: Int, of todo: Todo, line: ItemView, parent: ItemView, before: (line: ListItem, parent: ListItem), view: NSView) {
+    /// steht, in das Dreieck seines Todos oder Projekts. `line` und `parent` sind die beiden Zeilen, `before` zeigt sie vor dem Haken.
+    static func playStep(side: Int, of steps: [Step], line: ItemView, parent: ItemView, before: (line: ListItem, parent: ListItem), view: NSView) {
         run(in: view) { v, layer in
             let from = CGPoint(x: line.frame.minX + ItemView.titleX(before.line) / 2, y: line.frame.midY)
-            let to = CGPoint(x: parent.frame.minX + ItemView.titleX(before.parent) / 2, y: parent.frame.midY)
+            let to = CGPoint(x: parent.frame.minX + parent.stepsX(before.parent), y: parent.frame.midY)
+            // Vor einem Projekt steht kein Kreis, nur das Dreieck.
+            var ring: Int?
+            if case .todo(let todo) = before.parent { ring = todo.mark }
             v.isStep = true
             line.hold(before.line, hidesMark: true)
             parent.hold(before.parent, hidesMark: false)
@@ -35,7 +36,7 @@ final class Celebration: PieceView {
             if case .step(let step, _) = before.line { focused = step.mark > 0 }
             v.snap(layer, side, from, line.frame, color: focused ? Theme.late : Theme.step)
             v.fly(layer, side, from, to)
-            v.catchSide(layer, todo, to)
+            v.catchSide(layer, steps, ring, to)
             v.later(Self.snaps) { line.release(hidesMark: true) }
             v.later(Self.lifts) { line.release() }
             v.later(Self.arrives) { parent.release(hidesMark: true) }
@@ -78,18 +79,31 @@ final class Celebration: PieceView {
         CATransaction.commit()
     }
 
+    // MARK: Zeitpunkte, auch für die Töne
+
+    /// Der Haken schlägt auf, in Sekunden nach dem Klick.
+    static let hit = 0.6
+    private static let buildsAfter = 0.75, buildTime = 3.4, rows = 5
+    /// Als Anteil der Dauer des Finales: Abflug und Ankunft einer Reihe, danach das gemeinsame Aufleuchten.
+    private static func leaves(_ row: Int) -> Double { 0.03 + Double(row) * 0.125 }
+    private static func lands(_ row: Int) -> Double { leaves(row) + 0.17 }
+    private static let glow = lands(rows - 1) + 0.06
+    /// Dasselbe in Sekunden nach dem Aufschlag des Hakens.
+    static let finale = FinaleTiming(rows: (0..<rows).map { buildsAfter - hit + buildTime * lands($0) }, glow: buildsAfter - hit + buildTime * glow)
+
     // MARK: Ein Todo
 
     /// Das Dreieck dreht sich aus dem Kreis und schlägt als Haken auf. Vom Aufschlag läuft grünes Licht durch die Zeile.
     private func cheer(_ layer: CALayer, _ mark: CGPoint, _ row: NSRect, _ scale: CGFloat) {
-        wave(layer, mark, row, scale, after: 0.6)
+        wave(layer, mark, row, scale, after: Self.hit)
         stamp(layer, mark, scale)
     }
 
     // MARK: Ein Untertodo
 
     /// Zeitpunkte in Sekunden: Die Seite rastet ein, löst sich und kommt an. Danach federt der Kreis des Todos.
-    private static let snaps = 0.47, lifts = 0.8, arrives = 1.4, bounce = 0.38
+    static let snaps = 0.47
+    private static let lifts = 0.8, arrives = 1.4, bounce = 0.38
     /// So lange stehen Bewegung und Zeile übereinander, damit beim Wechsel nichts flackert.
     private static let overlap = 0.05
     /// Seitenlänge des Dreiecks in der Zeile und im Kreis des Todos, wie in `Draw.stepMark` und `Draw.todoMark`.
@@ -126,8 +140,8 @@ final class Celebration: PieceView {
     }
 
     /// Der Kreis des Todos fängt die Seite auf und federt. Sind alle Untertodos erledigt, federt er stärker.
-    private func catchSide(_ layer: CALayer, _ todo: Todo, _ mark: CGPoint) {
-        let slots = Slot.steps(of: todo), all = Draw.allDone(slots), color = todo.mark > 0 ? Theme.late : Theme.open
+    private func catchSide(_ layer: CALayer, _ steps: [Step], _ focus: Int?, _ mark: CGPoint) {
+        let slots = Slot.sides(of: steps), all = Draw.allDone(slots), color = (focus ?? 0) > 0 ? Theme.late : Theme.open
         let whole = CALayer()
         whole.position = mark
         whole.opacity = 0
@@ -139,8 +153,8 @@ final class Celebration: PieceView {
             l.lineWidth = line
             return l
         }
-        whole.addSublayer(ring(14.5, 1.5, color))
-        if todo.mark == 2 { whole.addSublayer(ring(18.5, 1, color)) }
+        if focus != nil { whole.addSublayer(ring(14.5, 1.5, color)) }
+        if focus == 2 { whole.addSublayer(ring(18.5, 1, color)) }
         let place = CGPoint(x: 0, y: Self.slotDrop)
         if all {
             let full = shape(triangle(side: Self.slotSide), Theme.done, at: place, line: 1)
@@ -182,13 +196,9 @@ final class Celebration: PieceView {
     /// Schritt für Schritt etwas Großes: Aus den drei Kreisen fliegen Dreiecke und setzen sich Reihe für Reihe zu einem
     /// immer größeren Dreieck zusammen. Am Ende leuchtet es als Ganzes grün auf.
     private func build(_ layer: CALayer, _ marks: [CGPoint], _ area: NSRect, after delay: Double) {
-        let time = 3.4, rows = 5, h = min(area.height * 0.86, 190) / CGFloat(rows), side = h / 0.866
+        let time = Self.buildTime, rows = Self.rows, glow = Self.glow, h = min(area.height * 0.86, 190) / CGFloat(rows), side = h / 0.866
         let center = CGPoint(x: area.midX, y: area.midY)
         veil(layer, area, 0.82, time, delay)
-        // Zeitpunkte als Anteil der ganzen Dauer: Abflug und Ankunft einer Reihe, danach das gemeinsame Aufleuchten.
-        func leaves(_ row: Int) -> Double { 0.03 + Double(row) * 0.125 }
-        func lands(_ row: Int) -> Double { leaves(row) + 0.17 }
-        let glow = lands(rows - 1) + 0.06
         // Der äußere Teil federt um die Mitte, der innere rückt nach oben, damit das wachsende Dreieck mittig bleibt.
         let outer = CALayer(), inner = CALayer()
         outer.position = center
@@ -197,9 +207,9 @@ final class Celebration: PieceView {
         let steps = Array(0..<rows)
         func top(_ row: Int) -> CGPoint { CGPoint(x: 0, y: -CGFloat(row + 1) * h / 2) }
         inner.position = top(rows - 1)
-        animate(inner, "position", [top(0)] + steps.map(top) + [top(rows - 1)], [0] + steps.map(lands) + [1], time, after: delay)
+        animate(inner, "position", [top(0)] + steps.map(top) + [top(rows - 1)], [0] + steps.map(Self.lands) + [1], time, after: delay)
         animate(outer, "transform.scale", [1] + steps.flatMap { _ in [1, 1.07, 1] } + [1, 1.16, 1, 1, 0.7],
-                [0] + steps.flatMap { [lands($0) - 0.005, lands($0) + 0.02, lands($0) + 0.05] } + [glow, glow + 0.035, glow + 0.09, 0.92, 1], time, after: delay)
+                [0] + steps.flatMap { [Self.lands($0) - 0.005, Self.lands($0) + 0.02, Self.lands($0) + 0.05] } + [glow, glow + 0.035, glow + 0.09, 0.92, 1], time, after: delay)
         for row in steps {
             for i in 0...(2 * row) {
                 let up = i % 2 == 0, turn: CGFloat = up ? 0 : .pi
@@ -210,7 +220,7 @@ final class Celebration: PieceView {
                 let start = CGPoint(x: from.x - center.x - top(row).x, y: from.y - center.y - top(row).y)
                 // Die Teile einer Reihe kommen nacheinander, von links nach rechts, und werden erst kurz vor dem Ziel groß.
                 let late = row == 0 ? 0 : 0.08 * Double(i) / Double(2 * row)
-                let go = leaves(row) + late, land = lands(row) - 0.08 + late
+                let go = Self.leaves(row) + late, land = Self.lands(row) - 0.08 + late
                 let color = Self.colors[row % 3].cgColor, green = Theme.done.withAlphaComponent(up ? 1 : 0.72).cgColor
                 let lit = glow + Double(row) * 0.012
                 animate(piece, "position", [start, start, place, place], [0, go, land, 1], time, after: delay)
