@@ -381,6 +381,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         Prefs.shared.soundProfile = profile
         sync()
         SoundPlayer.shared.play(.preview(Celebration.finale))
+        SoundPlayer.shared.prepare()
     }
 
     private func sync() {
@@ -429,7 +430,10 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             prefs.showTopics = on
         case .sound:
             prefs.soundOn = on
-            if on { SoundPlayer.shared.play(.todo) } else { SoundPlayer.shared.stop() }
+            if on { SoundPlayer.shared.tick(.todo) } else {
+                SoundPlayer.shared.stop()
+                SoundPlayer.shared.prepare()
+            }
         case .focus:
             prefs.focusOn = on
             onFocusChange?()

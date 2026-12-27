@@ -5,7 +5,7 @@ import Testing
 struct SoundTests {
     @Test(arguments: SoundProfile.allCases) func klingtSauber(_ profile: SoundProfile) {
         func peak(_ kind: SoundKind) -> Float {
-            let s = Synth.render(kind, profile), all = s.left + s.right
+            let s = Synth.render(kind, profile), all = Array(s.left) + Array(s.right)
             #expect(s.left.count == s.right.count && all.allSatisfy(\.isFinite))
             #expect(s.left[0] == 0 && abs(s.left.last ?? 1) < 0.001 && abs(s.right.last ?? 1) < 0.001)
             return all.map(abs).max() ?? 0
@@ -16,8 +16,8 @@ struct SoundTests {
     }
 
     @Test func wavHatDieRichtigeLaenge() {
-        var sound = Stereo(count: 2)
-        (sound.left, sound.right) = ([0, 1], [0, -1])
+        let sound = Stereo(count: 2)
+        (sound.left[1], sound.right[1]) = (1, -1)
         let data = Synth.wav(sound)
         #expect(data.count == 52 && data.prefix(4) == Data("RIFF".utf8) && Array(data.suffix(4)) == [0xFF, 0x7F, 0x01, 0x80])
     }

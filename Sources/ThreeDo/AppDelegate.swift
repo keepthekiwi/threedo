@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         self.terminated = terminated
 
         if Self.isTestBuild { runDiagnostics() }
+        SoundPlayer.shared.prepare()
     }
 
     /// Erneuter Start der App im Finder öffnet die Einstellungen.
@@ -101,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     /// Eine angefangene Eingabe wird beim Beenden übernommen.
     func applicationWillTerminate(_ notification: Notification) {
         settings.close()
-        SoundPlayer.shared.stop()
+        SoundPlayer.shared.close()
         island.enabled = false
         widget.enabled = false
         topicTiles.enabled = false
