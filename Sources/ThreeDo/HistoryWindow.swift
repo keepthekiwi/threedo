@@ -315,9 +315,7 @@ final class MosaicView: NSView {
                 let grow = 1 + (m.line - thin) / 2 / (abs(corners[2].x - corners[0].x) * 0.2887)
                 // Lila heißt hier nachgetragen, deshalb zeigt der Rückblick keinen Fokus.
                 let steps = Slot.steps(of: item.todo, focus: false), outer = corners.map { CGPoint(x: c.x + ($0.x - c.x) * grow, y: c.y + ($0.y - c.y) * grow) }
-                if !steps.isEmpty { Draw.frame(steps, outer, free: shade, line: thin, alpha: shade.alphaComponent) }
-                // Der blaue Rahmen bleibt auch, wenn alle Untertodos erledigt sind: Gezählt wird das Todo erst, wenn es abgehakt ist.
-                if steps.isEmpty || Draw.allDone(steps) { Draw.shape(outer, shade, filled: false, line: thin) }
+                if steps.isEmpty { Draw.shape(outer, shade, filled: false, line: thin) } else { Draw.frame(steps, outer, free: shade, line: thin, alpha: shade.alphaComponent) }
             }
         }
         if let h = hovered, let (side, _) = hoveredStep {

@@ -141,7 +141,7 @@ final class Celebration: PieceView {
 
     /// Der Kreis des Todos fängt die Seite auf und federt. Sind alle Untertodos erledigt, federt er stärker.
     private func catchSide(_ layer: CALayer, _ steps: [Step], _ focus: Int?, _ mark: CGPoint) {
-        let slots = Slot.sides(of: steps), all = Draw.allDone(slots), color = (focus ?? 0) > 0 ? Theme.late : Theme.open
+        let slots = Slot.sides(of: steps), all = steps.allSatisfy(\.done), color = (focus ?? 0) > 0 ? Theme.late : Theme.open
         let whole = CALayer()
         whole.position = mark
         whole.opacity = 0
@@ -156,18 +156,12 @@ final class Celebration: PieceView {
         if focus != nil { whole.addSublayer(ring(14.5, 1.5, color)) }
         if focus == 2 { whole.addSublayer(ring(18.5, 1, color)) }
         let place = CGPoint(x: 0, y: Self.slotDrop)
-        if all {
-            let full = shape(triangle(side: Self.slotSide), Theme.done, at: place, line: 1)
-            full.opacity = 1
-            whole.addSublayer(full)
-        } else {
-            // Grün zuletzt, wie in `Draw.frame`.
-            func rank(_ slot: Slot) -> Int { slot == .free ? 0 : slot == .open ? 1 : slot == .focus ? 2 : 3 }
-            for i in slots.indices.sorted(by: { rank(slots[$0]) < rank(slots[$1]) }) {
-                let l = edge(i, Self.slotSide, [Theme.faint, Theme.step, Theme.late, Theme.done][rank(slots[i])], line: 1, cut: 0)
-                l.position = place
-                whole.addSublayer(l)
-            }
+        // Grün zuletzt, wie in `Draw.frame`.
+        func rank(_ slot: Slot) -> Int { slot == .free ? 0 : slot == .open ? 1 : slot == .focus ? 2 : 3 }
+        for i in slots.indices.sorted(by: { rank(slots[$0]) < rank(slots[$1]) }) {
+            let l = edge(i, Self.slotSide, [Theme.faint, Theme.step, Theme.late, Theme.done][rank(slots[i])], line: 1, cut: 0)
+            l.position = place
+            whole.addSublayer(l)
         }
         layer.addSublayer(whole)
         let time = Self.bounce + Self.overlap
