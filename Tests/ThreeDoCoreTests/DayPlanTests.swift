@@ -410,13 +410,31 @@ private func plan(_ titles: String...) -> DayPlan {
         p.add("d")
         p.cycleMark(id: p.todos[1].steps[1].id)
         for _ in 0..<2 { p.cycleMark(id: p.extras[0].id) }
-        let b = p.todos[1], d = p.extras[0].id
+        var b = p.todos[1]
+        let d = p.extras[0].id
         p.roll(to: "2027-01-01")
-        // b bleibt wegen seines Untertodos, d rückt auf. a ist erledigt, c nicht im Fokus.
+        // b bleibt wegen seines Untertodos, das erledigte daneben nicht. d rückt auf. a ist erledigt, c nicht im Fokus.
+        b.steps.removeFirst()
         #expect(p.todos.map(\.title) == ["b", "d"] && p.todos[0] == b && p.pinned?.id == d && p.extras.isEmpty && p.canAdd)
         p.toggle(id: d)
         p.roll(to: "2027-01-02")
         #expect(p.todos == [b])
+    }
+
+    @Test func erledigteMachenAmNaechstenTagPlatz() {
+        var p = plan("a")
+        let a = p.todos[0].id
+        for t in ["1", "2", "3"] { p.addStep(t, to: a) }
+        for step in p.todos[0].steps { p.toggleStep(id: step.id) }
+        p.cycleMark(id: a)
+        let full = !p.canAddStep(to: a)
+        p.roll(to: "2027-01-01")
+        // Das Todo bleibt im Fokus stehen, seine drei Plätze sind wieder frei.
+        #expect(full && p.todos.map(\.id) == [a] && p.todos[0].mark == 1 && p.todos[0].steps.isEmpty && p.canAddStep(to: a))
+        for t in ["4", "5"] { p.addStep(t, to: a) }
+        p.toggleStep(id: p.todos[0].steps[0].id)
+        p.roll(to: "2027-01-02")
+        #expect(p.todos[0].steps.map(\.title) == ["5"])
     }
 
     @Test func auchImFokusBleibenHoechstensDrei() {
