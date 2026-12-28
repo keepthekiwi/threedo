@@ -5,7 +5,7 @@
 #   scripts/build-app.sh test     -> build/ThreeDoTest.app (separate identifier, saves nothing)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="1.6.5"
+VERSION="1.6.6"
 FLAGS=(-c release --product ThreeDo)
 
 case "${1:-prod}" in
@@ -22,6 +22,21 @@ mkdir -p "$APP/Contents/MacOS"
 cp "$(swift build "${FLAGS[@]}" --show-bin-path)/ThreeDo" "$APP/Contents/MacOS/$NAME"
 strip -x "$APP/Contents/MacOS/$NAME"
 
+# App icon, made from the icon of the website. Apple's grid: the shape fills about 80 percent of the canvas.
+SET="build/$NAME.iconset"
+DOUBLE="@2x"
+rm -rf "$SET"
+mkdir -p "$SET" "$APP/Contents/Resources"
+sips -z 456 456 docs/img/icon.png --out "$SET/base.png" >/dev/null
+sips -p 512 512 "$SET/base.png" >/dev/null
+for S in 16 32 128 256; do
+    sips -z "$S" "$S" "$SET/base.png" --out "$SET/icon_${S}x$S.png" >/dev/null
+    sips -z "$((S * 2))" "$((S * 2))" "$SET/base.png" --out "$SET/icon_${S}x$S$DOUBLE.png" >/dev/null
+done
+mv "$SET/base.png" "$SET/icon_512x512.png"
+iconutil -c icns "$SET" -o "$APP/Contents/Resources/ThreeDo.icns"
+rm -rf "$SET"
+
 cat >"$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -32,6 +47,7 @@ cat >"$APP/Contents/Info.plist" <<EOF
     <key>CFBundleDisplayName</key><string>ThreeDo</string>
     <key>CFBundleExecutable</key><string>$NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>ThreeDo</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
