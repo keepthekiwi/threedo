@@ -236,7 +236,8 @@ public struct DayPlan: Codable, Equatable, Sendable {
         if let (i, j) = place(ofStep: id) { todos[i].steps.remove(at: j) } else { todos.removeAll { $0.id == id } }
     }
 
-    /// Neuer Tag: Nur was offen und im Fokus ist, kommt mit, samt Untertodos und derselben Kennung. Alles andere bleibt zurück.
+    /// Neuer Tag: Nur was offen und im Fokus ist, kommt mit, samt offenen Untertodos und derselben Kennung. Alles andere bleibt zurück,
+    /// auch erledigte Untertodos: Ihr Platz ist am neuen Tag wieder frei.
     /// Mehr als drei sind es nie. Ein Zusatz rückt dabei zu den drei des Tages auf.
     @discardableResult
     public mutating func roll(to newDay: String) -> Bool {
@@ -245,7 +246,10 @@ public struct DayPlan: Codable, Equatable, Sendable {
         var kept = (base + extras).filter(\.isFocused)
         // Das angeheftete ist in jedem Fall dabei.
         while kept.count > Self.limit, let i = kept.lastIndex(where: { !$0.isPinned }) { kept.remove(at: i) }
-        for i in kept.indices { kept[i].extra = false }
+        for i in kept.indices {
+            kept[i].extra = false
+            kept[i].steps.removeAll(where: \.done)
+        }
         todos = kept
         return true
     }

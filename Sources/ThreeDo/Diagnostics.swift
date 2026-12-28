@@ -1263,9 +1263,14 @@ extension AppDelegate {
         focused.addStep("b1", to: focused.todos[1].id)
         focused.cycleMark(id: focused.todos[0].id)
         for _ in 0..<2 { focused.cycleMark(id: focused.todos[1].steps[0].id) }
-        replaceForTesting(focused)
+        // Ein erledigtes Untertodo bleibt im Verlauf, kommt aber nicht mit in den neuen Tag.
+        var withDone = focused
+        withDone.addStep("b2", to: focused.todos[1].id)
+        withDone.toggleStep(id: withDone.todos[1].steps[1].id)
+        replaceForTesting(withDone)
         rollForTesting(to: Days.adding(1, to: today))
         let stays = plan.todos == Array(focused.todos.prefix(2)) && plan.pinned?.title == "b1" && view.list.past.map(\.todo.title) == ["c"]
+            && savedHistoryForTesting.day(today) == withDone
         remove(id: plan.todos[0].id)
         let returns = view.list.past.map(\.todo.title) == ["a", "c"]
         rollForTesting(to: today)
