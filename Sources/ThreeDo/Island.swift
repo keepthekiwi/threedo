@@ -51,13 +51,14 @@ private final class BadgeView: PieceView {
     override func draw(_ dirtyRect: NSRect) {
         let bar = NSRect(x: 0, y: 0, width: tabWidth, height: barHeight)
         if asks {
-            Draw.text(L("Focus?", "Fokus?"), in: bar, font: Self.font, color: .black, alignment: .center)
+            Draw.text(L("Focus?", "Fokus?"), in: bar, font: Self.font, color: Theme.textPrimary, alignment: .center)
         } else {
             Draw.badge(center: CGPoint(x: bar.midX, y: bar.midY), plan: plan)
         }
         if let pinned = plan.pinned {
-            Draw.text(pinned.title, in: NSRect(x: 15, y: barHeight - 4, width: bounds.width - 27, height: 20), font: Self.pinFont,
-                      color: asks ? .black : Theme.textPrimary)
+            // Der Streifen beginnt 2 Punkte über dem Ende der Menüleiste. Der Text steht in seiner Mitte.
+            Draw.text(pinned.title, in: NSRect(x: 15, y: barHeight - 2, width: bounds.width - 27, height: bounds.height - barHeight + 2), font: Self.pinFont,
+                      color: Theme.textPrimary)
         }
     }
 }
