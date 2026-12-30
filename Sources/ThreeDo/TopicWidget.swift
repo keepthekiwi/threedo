@@ -25,11 +25,18 @@ final class TopicView: NSView, DraggableTile {
         super.init(frame: .zero)
         wantsLayer = true
         addSubview(list)
+        list.hidesLower = !IslandView.showsLowerForTesting
         list.onHeight = { [weak self] _ in self?.onLayout?(true) }
         list.onEditing = { [weak self] editing in
             // Erst im nächsten Durchlauf: Vielleicht geht es gleich mit der nächsten Eingabe weiter.
-            if !editing { self?.perform(#selector(TopicView.dropIfEmpty), with: nil, afterDelay: 0) }
+            if !editing {
+                self?.perform(#selector(TopicView.dropIfEmpty), with: nil, afterDelay: 0)
+                self?.closeUnlessInside()
+            }
         }
+        // War die Maus dabei schon weg, klappt das Widget danach zu.
+        list.onDragEnd = { [weak self] in self?.closeUnlessInside() }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         list.onRemoveTopic = { [weak self] in self?.askRemove() }
     }
 
@@ -81,7 +88,7 @@ final class TopicView: NSView, DraggableTile {
         if list.editing == nil, list.topic?.isEmpty == true { onRemove?() }
     }
 
-    /// Mit Projekten darin fragt ein kleines Menü nach, denn zurückholen lassen sie sich nicht.
+    /// Mit Projekten darin fragt ein kleines Menü nach, damit kein Klick daneben das ganze Thema wegräumt.
     private func askRemove() {
         guard let topic = list.topic else { return }
         guard !topic.projects.items.isEmpty else { onRemove?(); return }
@@ -117,6 +124,11 @@ final class TopicView: NSView, DraggableTile {
     }
 
     // MARK: Maus
+
+    // Mehr als fünf Projekte sind nur zu sehen, solange die Maus auf dem Widget steht.
+    override func mouseEntered(with event: NSEvent) { list.pointer(inside: true) }
+    override func mouseExited(with event: NSEvent) { closeUnlessInside() }
+    private func closeUnlessInside() { if !mouseIsOver { list.pointer(inside: false) } }
 
     override func mouseDown(with event: NSEvent) {
         wasDragged = false
@@ -174,6 +186,8 @@ final class TopicTile: NSObject {
         if CommandLine.arguments.contains("--widget-oben") { panel.level = .floating }
         panel.contentView = view
         view.onLayout = { [weak self] animated in self?.layout(animated: animated) }
+        // Aufgeklappt liegt es über den Widgets darunter.
+        view.list.onExpand = { [weak self] open in if open { self?.panel.orderFrontRegardless() } }
         view.onMoved = { [weak self] in
             guard let self else { return }
             Prefs.shared.setTopicTopLeft(self.id, NSPoint(x: self.frame.minX, y: self.frame.maxY))
@@ -290,6 +304,7 @@ final class TopicsController {
         tile.animated = animated
         tile.freePlace = { [weak self] in self?.place(near: nil, except: id) ?? .zero }
         view.list.actions = actions
+        view.toolMenu.actions = actions
         view.onRemove = { [weak self] in self?.actions?.remove(id: id) }
         view.toolMenu.onTopic = { [weak self, weak tile] in if let tile { self?.actions?.addTopic(near: tile.frame) } }
         view.toolMenu.onHistory = { [weak self, weak tile] in if let tile { self?.actions?.openHistory(near: tile.frame) } }

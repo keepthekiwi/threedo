@@ -337,6 +337,7 @@ final class WidgetController: NSObject {
         view.list.projects = projects
         view.list.past = past
         view.list.actions = actions
+        view.toolMenu.actions = actions
         view.toolMenu.onSettings = { [weak self, weak panel] in
             if let panel { self?.actions?.openSettings(below: panel.frame) }
         }

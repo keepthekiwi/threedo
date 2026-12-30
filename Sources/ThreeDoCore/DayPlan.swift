@@ -236,6 +236,38 @@ public struct DayPlan: Codable, Equatable, Sendable {
         if let (i, j) = place(ofStep: id) { todos[i].steps.remove(at: j) } else { todos.removeAll { $0.id == id } }
     }
 
+    // MARK: Zurückholen
+
+    /// Ein gelöschtes Todo braucht wieder einen Platz. Ist es am selben Tag schon erledigt gewesen, belegt es keinen offenen.
+    func canRestore(_ todo: Todo, from day: String) -> Bool {
+        !todos.contains { $0.id == todo.id } && (canAdd || (todo.done && day == self.day))
+    }
+
+    /// `day`: der Tag, an dem es gelöscht wurde. Von einem früheren Tag kommt es als offenes Todo von heute zurück.
+    mutating func restore(_ todo: Todo, at index: Int, from day: String) {
+        guard canRestore(todo, from: day) else { return }
+        var todo = todo
+        todo.extra = nextIsExtra
+        if day != self.day {
+            (todo.done, todo.late, todo.mark) = (false, false, 0)
+            for i in todo.steps.indices { todo.steps[i].mark = 0 }
+        }
+        // Angeheftet bleibt höchstens eines.
+        if pinned != nil {
+            todo.mark = min(todo.mark, 1)
+            for i in todo.steps.indices { todo.steps[i].mark = min(todo.steps[i].mark, 1) }
+        }
+        todos.insert(todo, at: min(max(index, 0), todos.count))
+    }
+
+    mutating func restore(_ step: Step, at index: Int, of id: String) -> Bool {
+        guard let i = todos.firstIndex(where: { $0.id == id }), todos[i].steps.count < Self.limit else { return false }
+        var step = step
+        if pinned != nil { step.mark = min(step.mark, 1) }
+        todos[i].steps.insert(step, at: min(max(index, 0), todos[i].steps.count))
+        return true
+    }
+
     /// Neuer Tag: Nur was offen und im Fokus ist, kommt mit, samt offenen Untertodos und derselben Kennung. Alles andere bleibt zurück,
     /// auch erledigte Untertodos: Ihr Platz ist am neuen Tag wieder frei.
     /// Mehr als drei sind es nie. Ein Zusatz rückt dabei zu den drei des Tages auf.

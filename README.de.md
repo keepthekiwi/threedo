@@ -22,9 +22,10 @@ Die meisten haben viel zu viele Todos. Es reicht, sich auf drei zu konzentrieren
 - **„Fokus?“:** Nach 45 bis 90 Minuten schaut ThreeDo nach. Ist eins der drei noch offen und hast du seit dem letzten Mal nichts abgehakt, fragt es. Klickst du die Frage weg, schaut es nach 40 bis 60 Minuten wieder nach. Die Zeiten kannst du ändern oder die Frage abschalten.
 - **Rückblick:** die letzten sieben Tage als Liste, oder Woche, Monat, Quartal und Jahr als Dreiecke. Später Erledigtes kannst du nachtragen, es wird lila.
 - **Projekte & Next:** eine Liste für das, was als Nächstes kommt. Die Projekte selbst hakt man nicht ab. Jedes Projekt kann bis zu drei Untertodos haben, sie funktionieren wie oben. Bis zu drei Projekte lassen sich mit Rechtsklick markieren: Sie werden lila, rücken nach oben und stehen an jedem neuen Tag auf deinen freien Todo-Plätzen.
-- **Themen-Widgets:** Das (+) neben dem Zahnrad legt ein eigenes Widget für ein Thema an. Gib ihm eine Überschrift und trag Projekte ein. Sie sehen aus wie unter „Projekte & Next“, kommen aber nicht auf deine Todo-Plätze. In den Einstellungen abschaltbar.
+- **Themen-Widgets:** Das (+) neben dem Zahnrad legt ein eigenes Widget für ein Thema an. Gib ihm eine Überschrift und trag Projekte ein. Sie sehen aus wie unter „Projekte & Next“, kommen aber nicht auf deine Todo-Plätze. Ab dem sechsten Projekt zeigt das Widget nur die ersten fünf und klappt auf, wenn du mit der Maus darauf stehst, ab dem elften kannst du rollen. Es gibt höchstens drei, in den Einstellungen einzeln abschaltbar.
+- **Zuletzt gelöscht:** Gelöschte Todos, Untertodos, Projekte und Themen lassen sich 30 Tage lang zurückholen, per Rechtsklick auf ein Widget oder in den Einstellungen.
 - **Töne** beim Abhaken, mit Finale, wenn alle drei geschafft sind. In den Einstellungen wählst du einen von fünf Klängen oder schaltest sie ab. Sie sind so laut wie die Warntöne deines Mac.
-- **Zwei Schreibtisch-Widgets**, verschiebbar und abschaltbar.
+- **Zwei weitere Schreibtisch-Widgets** für deine Todos und die Dreiecke, verschiebbar und abschaltbar.
 - **Fragen** über der leeren Liste helfen beim Auswählen. Du kannst eigene ergänzen und jede entfernen.
 - **Englisch und Deutsch**, umschaltbar in den Einstellungen. Beim ersten Start ist es Englisch.
 
@@ -54,7 +55,7 @@ Nach einem Update fragt macOS vielleicht, ob ThreeDo auf Daten anderer Apps zugr
 
 ## Datenschutz
 
-ThreeDo läuft in der macOS-Sandbox ohne weitere Berechtigung: kein Netzwerk, kein Zugriff auf deine anderen Dateien. Es gibt kein Konto, kein Tracking und keine Update-Abfrage. Todos und Projekte sind lesbare JSON-Dateien in `~/Library/Containers/local.threedo/Data/Library/Application Support/ThreeDo/`. Kann ThreeDo eine davon nicht lesen, beginnt es leer und lässt die alte Datei mit „defekt“ im Namen daneben liegen. Die Einstellungen liegen im selben Container. Um alle Daten zu entfernen, beende ThreeDo und lösche den Ordner `~/Library/Containers/local.threedo`.
+ThreeDo läuft in der macOS-Sandbox ohne weitere Berechtigung: kein Netzwerk, kein Zugriff auf deine anderen Dateien. Es gibt kein Konto, kein Tracking und keine Update-Abfrage. Todos und Projekte sind, auch 30 Tage nach dem Löschen, lesbare JSON-Dateien in `~/Library/Containers/local.threedo/Data/Library/Application Support/ThreeDo/`. Kann ThreeDo eine davon nicht lesen, beginnt es leer und lässt die alte Datei mit „defekt“ im Namen daneben liegen. Die Einstellungen liegen im selben Container. Um alle Daten zu entfernen, beende ThreeDo und lösche den Ordner `~/Library/Containers/local.threedo`.
 
 ## Für Entwickler
 

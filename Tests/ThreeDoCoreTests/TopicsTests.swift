@@ -6,7 +6,7 @@ import Testing
 @Suite struct Themen {
     @Test func anlegenFuellenUmbenennenEntfernen() throws {
         var t = Topics()
-        let garden = t.add(), office = t.add()
+        let made = (t.add(), t.add()), garden = try #require(made.0), office = try #require(made.1)
         #expect(t.items.count == 2 && t.items[0].isEmpty && t.withoutEmpty.items.isEmpty)
         let named = t.rename(id: garden, to: " Garten "), blank = t.rename(id: garden, to: "  ")
         #expect(named && !blank && t.items[0].title == "Garten" && t.withoutEmpty.items.map(\.id) == [garden])

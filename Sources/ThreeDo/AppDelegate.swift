@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     private(set) var projects = Projects()
     private var topicsFile: TopicsFile?
     private(set) var topics = Topics()
+    private var trashFile: TrashFile?
+    private(set) var trash = Trash()
+    private var trashUnsaved = false
     /// Seit dem Aufklappen der "Vortage" Nachgetragenes. Es bleibt so lange stehen.
     private var justDone: Set<String> = []
     /// Nur in der Testfassung, die nichts speichert.
@@ -48,6 +51,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
             if projects.fillDates(DayPlan.dayKey(Date())) { try? projectsFile?.save(projects) }
             topicsFile = TopicsFile(url: folder.appendingPathComponent("themen.json"))
             topics = topicsFile?.load()?.withoutEmpty ?? Topics()
+            trashFile = TrashFile(url: folder.appendingPathComponent("geloescht.json"))
+            trash = trashFile?.load() ?? Trash()
+            hideSurplusTopics()
         }
         Language.chosen = Prefs.shared.language
         island.actions = self
@@ -64,10 +70,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         past.onToggle = { [weak self] in self?.toggle(day: $0, id: $1) }
         settings.onQuit = { [weak self] in self?.quit() }
         settings.onChange = { [weak self] in self?.applyPrefs() }
+        settings.actions = self
+        settings.topics = { [weak self] in self?.topics.withoutEmpty ?? Topics() }
         settings.onLanguage = { [weak self] in self?.languageChanged() }
         settings.onQuestions = { [weak self] in self?.nextQuestion() }
         settings.onFocusChange = { [weak self] in self?.restartFocus() }
         rollDay()
+        pruneTrash()
         nextQuestion()
         publishProjects()
         publishPast()
@@ -111,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         try? projectsFile?.save(projects)
         // Wer nie ein Thema angelegt hat, bekommt auch keine Datei dafür.
         if topicsChangedOnce { try? topicsFile?.save(topics.withoutEmpty) }
+        if trashUnsaved { try? trashFile?.save(trash) }
     }
 
     private func applyPrefs() {
@@ -126,7 +136,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         widget.enabled = prefs.showWidget
         triangles.enabled = prefs.showTriangles
         if prefs.markProjects, topics.groupMarked() { topicsChanged() } else { publishTopics() }
-        island.offersTopics = prefs.showTopics
         // Nach den anderen Widgets, damit ein Ersatzplatz sie nicht verdeckt.
         topicTiles.enabled = prefs.showTopics
         // Der Schalter für die Nachbarschaft wirkt nur bei eingeschalteter Insel.
@@ -212,18 +221,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
     }
 
     func remove(id: String) {
+        if let deleted = Deleted(id, plan: plan, projects: projects, topics: topics) {
+            trash.add(deleted)
+            saveTrash()
+        }
         if projects.contains(id) {
             projects.remove(id: id)
             return projectsChanged()
         }
         if topics.remove(id: id) {
-            if !topics.contains(id) { Prefs.shared.setTopicTopLeft(id, nil) }
+            // Der Platz auf dem Schreibtisch bleibt gemerkt, solange sich das Thema zurückholen lässt.
+            Prefs.shared.hiddenTopics.remove(id)
+            if !trash.items.contains(where: { $0.topic == id }) { Prefs.shared.setTopicTopLeft(id, nil) }
             return topicsChanged()
         }
         plan.remove(id: id)
         changed()
         // Kam es aus den Vortagen mit, steht es jetzt wieder dort.
         publishPast()
+    }
+
+    // MARK: Gelöschtes
+
+    var deleted: [(item: Deleted, obstacle: Deleted.Obstacle?)] {
+        trash.items.map { ($0, $0.obstacle(plan: plan, projects: projects, topics: topics)) }
+    }
+
+    func restore(deleted id: String) {
+        // Ein neuer Tag kann inzwischen begonnen haben, dann gelten dessen Plätze.
+        guard rollDay(), let deleted = trash.items.first(where: { $0.id == id }) else { return }
+        let before = (plan, projects, topics)
+        guard deleted.restore(plan: &plan, projects: &projects, topics: &topics) else { return }
+        // Erst das Zurückgeholte speichern, dann aus dem Papierkorb nehmen: So steht es immer mindestens an einer Stelle.
+        if projects != before.1 { projectsChanged() }
+        if topics != before.2 { topicsChanged() }
+        if plan != before.0 {
+            changed()
+            publishPast()
+        }
+        trash.remove(id: id)
+        saveTrash()
+    }
+
+    func emptyTrash() {
+        let gone = trash.items
+        trash = Trash()
+        saveTrash()
+        forgetPlaces(gone)
+    }
+
+    /// Was länger als 30 Tage gelöscht ist, verschwindet endgültig.
+    private func pruneTrash() {
+        let gone = trash.prune(today: plan.day)
+        guard !gone.isEmpty else { return }
+        saveTrash()
+        forgetPlaces(gone)
+    }
+
+    private func forgetPlaces(_ gone: [Deleted]) {
+        for id in gone.compactMap(\.topic) where !topics.contains(id) { Prefs.shared.setTopicTopLeft(id, nil) }
+    }
+
+    private func saveTrash() {
+        do {
+            try trashFile?.save(trash)
+            trashUnsaved = false
+        } catch {
+            trashUnsaved = true
+            show(hint: L("Could not save", "Speichern fehlgeschlagen"))
+        }
     }
 
     // MARK: Projekte
@@ -249,10 +315,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
 
     private var topicsChangedOnce = false
 
+    var canAddTopic: Bool { Prefs.shared.showTopics && topics.canAdd }
+
+    /// Wer aus einer älteren Fassung mehr als drei Themen hat, behält alle. Zu sehen sind höchstens drei, in den Einstellungen lässt sich tauschen.
+    private func hideSurplusTopics() {
+        let shown = topics.shown(hiding: Prefs.shared.hiddenTopics)
+        let hidden = Set(topics.items.map(\.id)).subtracting(shown.items.map(\.id))
+        if hidden != Prefs.shared.hiddenTopics { Prefs.shared.hiddenTopics = hidden }
+    }
+
     /// Das neue Widget ist gleich bereit für seine Überschrift. Bleibt es leer, verschwindet es wieder.
     func addTopic(near frame: NSRect) {
-        guard Prefs.shared.showTopics else { return }
-        let id = topics.add()
+        guard canAddTopic, let id = topics.add() else { return }
         topicTiles.reservePlace(for: id, near: frame)
         publishTopics()
         topicTiles.beginNew(id)
@@ -266,7 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
 
     private func publishTopics() {
         topicTiles.day = plan.day
-        let shown = Prefs.shared.markProjects ? topics : topics.unmarked
+        island.offersTopics = canAddTopic
+        let visible = topics.shown(hiding: Prefs.shared.hiddenTopics)
+        let shown = Prefs.shared.markProjects ? visible : visible.unmarked
         topicTiles.topics = Prefs.shared.showSteps ? shown : shown.withoutSteps
     }
 
@@ -429,6 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         nextQuestion()
         changed()
         publishPast()
+        pruneTrash()
         return true
     }
 
@@ -479,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, TodoActions {
         self.topics = topics
         topicsChanged()
     }
+    func replaceForTesting(_ trash: Trash) { self.trash = trash }
     func replaceForTesting(_ history: History) {
         historyForTesting = history
         publishPast()

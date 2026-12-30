@@ -20,7 +20,16 @@ public struct Topic: Codable, Equatable, Sendable, Identifiable {
 
 /// Alle Themen. Ihre Projekte bleiben unter sich: Markierte stehen dort oben, werden aber nicht als Todo vorgeschlagen.
 public struct Topics: Codable, Equatable, Sendable {
+    /// So viele Themen-Widgets gibt es höchstens. Die beiden anderen Widgets zählen nicht dazu.
+    public static let limit = 3
+
     public private(set) var items: [Topic]
+
+    /// Ob noch Platz für ein neues ist. Auch ausgeblendete belegen einen.
+    public var canAdd: Bool { items.count < Self.limit }
+
+    /// Die Themen, deren Widgets zu sehen sind. Wer aus einer älteren Fassung mehr als drei hat, behält alle, sieht aber nur drei.
+    public func shown(hiding hidden: Set<String>) -> Topics { Topics(Array(items.filter { !hidden.contains($0.id) }.prefix(Self.limit))) }
 
     public init(_ items: [Topic] = []) { self.items = items }
 
@@ -29,8 +38,9 @@ public struct Topics: Codable, Equatable, Sendable {
     /// Das Thema, zu dem dieses Projekt oder Untertodo gehört.
     public func owner(of project: String) -> String? { items.first { $0.projects.contains(project) }?.id }
 
-    /// Legt ein leeres Thema an und gibt seine Kennung zurück.
-    public mutating func add() -> String {
+    /// Legt ein leeres Thema an und gibt seine Kennung zurück. `nil`, wenn es schon drei gibt.
+    public mutating func add() -> String? {
+        guard canAdd else { return nil }
         let topic = Topic()
         items.append(topic)
         return topic.id
@@ -61,6 +71,18 @@ public struct Topics: Codable, Equatable, Sendable {
             }
         }
         items.removeAll { $0.id == id }
+        return true
+    }
+
+    /// Holt ein gelöschtes Thema samt Projekten zurück.
+    mutating func restore(_ topic: Topic, at index: Int) {
+        guard canAdd, !contains(topic.id) else { return }
+        items.insert(topic, at: min(max(index, 0), items.count))
+    }
+
+    mutating func restore(_ project: Project, at index: Int, in topic: String) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == topic }) else { return false }
+        items[i].projects.restore(project, at: index)
         return true
     }
 

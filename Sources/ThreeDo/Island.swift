@@ -649,6 +649,7 @@ final class IslandController {
             view.plan = plan
             view.offersTopics = offersTopics
             view.list.actions = actions
+            view.toolMenu.actions = actions
             view.list.question = question
             view.list.projects = projects
             view.list.past = past

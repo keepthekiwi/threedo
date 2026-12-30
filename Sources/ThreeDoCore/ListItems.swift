@@ -95,9 +95,13 @@ public enum ListItem: Equatable, Sendable {
         }
     }
 
-    /// Ein Thema: seine Überschrift, darunter die Projekte wie in "Projekte & Next", immer aufgeklappt.
-    public static func items(for topic: Topic, hint: String? = nil, offset: Int, all fitting: Int? = nil, steps: Set<String> = [], addsTo: String? = nil) -> [ListItem] {
-        [.title(topic.title, hint: hint)] + items(for: topic.projects, open: true, offset: offset, all: fitting, steps: steps, addsTo: addsTo).dropFirst()
+    /// Ein Thema: seine Überschrift, darunter die Projekte wie in "Projekte & Next". Mehr als zehn zeigt es nie auf einmal,
+    /// damit das Widget klein bleibt. `short`: Nur die ersten fünf stehen da, der Rest kommt mit der Maus.
+    public static func items(for topic: Topic, hint: String? = nil, short: Bool = false, offset: Int, all fitting: Int? = nil, steps: Set<String> = [], addsTo: String? = nil) -> [ListItem] {
+        let title = ListItem.title(topic.title, hint: hint), cut = short && topic.projects.items.count > topProjects
+        let rows = items(for: topic.projects, open: true, offset: cut ? 0 : offset, all: fitting ?? visibleProjects, steps: steps, addsTo: addsTo).dropFirst()
+        guard !cut else { return [title] + rows.prefix { $0 != .line } + [.peek] }
+        return [title] + rows.filter { if case .all = $0 { false } else { true } }
     }
 
     /// Mehr Zusätze zeigt die Liste nicht auf einmal, damit sie auch an langen Tagen kurz bleibt.

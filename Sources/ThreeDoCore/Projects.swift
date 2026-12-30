@@ -163,4 +163,18 @@ public struct Projects: Codable, Equatable, Sendable {
     public mutating func remove(id: String) {
         if let (i, j) = place(ofStep: id) { items[i].steps.remove(at: j) } else { items.removeAll { $0.id == id } }
     }
+
+    /// Holt ein gelöschtes zurück. Sind inzwischen drei andere markiert, kommt es ohne Markierung.
+    mutating func restore(_ project: Project, at index: Int) {
+        var project = project
+        if marked.count >= Self.maxMarked { project.marked = false }
+        items.insert(project, at: min(max(index, 0), items.count))
+        groupMarked()
+    }
+
+    mutating func restore(_ step: Step, at index: Int, of id: String) -> Bool {
+        guard canAddStep(to: id), let i = items.firstIndex(where: { $0.id == id }) else { return false }
+        items[i].steps.insert(step, at: min(max(index, 0), items[i].steps.count))
+        return true
+    }
 }

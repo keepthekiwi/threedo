@@ -143,6 +143,7 @@ final class TrianglesController: NSObject {
         view.onMoved = { [weak panel] in
             if let f = panel?.frame { Prefs.shared.trianglesTopLeft = NSPoint(x: f.minX, y: f.maxY) }
         }
+        view.toolMenu.actions = actions
         view.toolMenu.onHistory = view.onOpen
         view.toolMenu.onSettings = { [weak self, weak panel] in
             if let panel { self?.actions?.openSettings(below: panel.frame) }

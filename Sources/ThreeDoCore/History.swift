@@ -103,7 +103,7 @@ public enum Days {
         DayPlan.dayKey(calendar.date(byAdding: .day, value: n, to: date(key)) ?? date(key), timeZone: calendar.timeZone)
     }
 
-    static func count(from a: String, to b: String) -> Int { calendar.dateComponents([.day], from: date(a), to: date(b)).day ?? 0 }
+    public static func count(from a: String, to b: String) -> Int { calendar.dateComponents([.day], from: date(a), to: date(b)).day ?? 0 }
 
     /// 0 ist Montag, 6 ist Sonntag.
     static func weekdayIndex(_ key: String) -> Int { (calendar.component(.weekday, from: date(key)) + 5) % 7 }

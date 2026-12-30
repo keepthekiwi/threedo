@@ -55,7 +55,7 @@ extension AppDelegate {
             Language.chosen = l
             languageChanged()
         }
-        SoundPlayer.shared.muted = !Set(args).isDisjoint(with: ["--selbsttest", "--speicher", "--bilder"])
+        SoundPlayer.shared.muted = !Set(args).isDisjoint(with: ["--selbsttest", "--themen-test", "--speicher", "--bilder"])
         if args.contains("--demo") {
             replaceForTesting(Self.plan(Self.titles, done: [0], then: [Self.dentist]))
         }
@@ -78,6 +78,7 @@ extension AppDelegate {
         if args.contains("--schritt") { later(1) { self.slowStep() } }
         if args.contains("--langsam") { later(1) { self.slowMotion() } }
         if args.contains("--unten") { later(1) { self.slowLower() } }
+        if args.contains("--themen-test") { later(1) { self.runTopicChecks() } }
         if args.contains("--selbsttest") { later(1) { self.selfTest() } }
         if args.contains("--bilder") { later(1) { self.printPictures() } }
         if args.contains("--speicher") { later(1) { self.memoryCycle(3) } }
@@ -1411,6 +1412,7 @@ extension AppDelegate {
         triangles.enabled = false
         check(triangles.view == nil, "Dreiecke-Widget: lässt sich ausschalten")
         testTopics()
+        topicChecks(check)
         Prefs.shared.showSteps = true
         print(failed ? "ENDE MIT FEHLERN" : "ENDE OHNE FEHLER")
         exit(failed ? 1 : 0)
@@ -1619,6 +1621,8 @@ extension AppDelegate {
             replaceForTesting(Topics([Topic(id: "bild", title: L("Garden", "Garten"), projects: names(7))]))
             let tile = topicTiles.tileForTesting("bild")
             picture("thema", tile?.view)
+            tile?.view.list.setLower(true)
+            picture("thema-auf", tile?.view)
             for p in topics.items[0].projects.items.prefix(3) { markProject(id: p.id) }
             picture("thema-lila", tile?.view)
             tile?.view.list.hoverForTesting(0, onClose: true)
@@ -1648,10 +1652,16 @@ extension AppDelegate {
             tile?.view.list.finishEditing(commit: false)
             replaceForTesting(Topics([Topic(id: "bild", title: L("Garden", "Garten"), projects: names(2))]))
             picture("thema-kurz", tile?.view)
-            replaceForTesting(Topics())
+            var many = names(7)
+            for i in 8...14 { many.add(L("Project", "Projekt") + " \(i)", on: plan.day) }
+            replaceForTesting(Topics([Topic(id: "bild", title: L("Garden", "Garten"), projects: many), Topic(title: L("New year", "Neues Jahr"), projects: names(3))]))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+            picture("thema-lang", tile?.view)
+            remove(id: topics.items[0].projects.items[4].id)
         }
         settings.open(below: view.window?.frame ?? .zero, makeKey: false)
         picture("einstellungen", settings.viewForTesting)
+        replaceForTesting(Topics())
         replaceForTesting(Self.plan(titles, done: [0], then: [Self.dentist]))
         replaceForTesting(Self.history())
         past.open(near: .zero, makeKey: false)

@@ -74,6 +74,11 @@ final class Prefs {
         get { d.object(forKey: "showTopics") as? Bool ?? true }
         set { d.set(newValue, forKey: "showTopics") }
     }
+    /// Kennungen der Themen, deren Widgets einzeln ausgeblendet sind.
+    var hiddenTopics: Set<String> {
+        get { Set(d.stringArray(forKey: "hiddenTopics") ?? []) }
+        set { d.set(newValue.sorted(), forKey: "hiddenTopics") }
+    }
     /// Töne beim Abhaken.
     var soundOn: Bool {
         get { d.object(forKey: "soundOn") as? Bool ?? true }

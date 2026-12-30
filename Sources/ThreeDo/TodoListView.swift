@@ -16,6 +16,12 @@ protocol TodoActions: AnyObject {
     func rename(id: String, to title: String)
     func remove(id: String)
     func move(id: String, onto target: String)
+    /// Höchstens drei Themen-Widgets, und auch die lassen sich abschalten.
+    var canAddTopic: Bool { get }
+    /// Gelöschtes, das Neueste zuerst, und warum es gerade nicht zurückkann.
+    var deleted: [(item: Deleted, obstacle: Deleted.Obstacle?)] { get }
+    func restore(deleted id: String)
+    func emptyTrash()
     /// `topic`: Kennung des Themas, sonst kommt es zu "Projekte & Next".
     func addProject(_ title: String, topic: String?)
     /// Ein neues Themen-Widget, in der Nähe dieser Stelle.
@@ -337,8 +343,14 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private var lowerShown = false
     /// Was als Nächstes gelten soll. Bis dahin vergeht ein Moment, damit beim Vorbeifahren nichts zuckt.
     private var lowerWanted = false
-    var showsLower: Bool { !hidesLower || lowerShown || openSection != nil }
-    private var lowerTop: CGFloat { rects()[todoItems.count].minY }
+    var showsLower: Bool { !hidesLower || lowerShown || (openSection != nil && topic == nil) }
+    /// Ein Thema klappt auf, egal wo die Maus darauf steht.
+    private var lowerTop: CGFloat { topic != nil ? -.infinity : rects()[todoItems.count].minY }
+    /// So viele Zeilen bleiben beim Auf- und Zuklappen stehen.
+    private var keptRows: Int { topic == nil ? todoItems.count : items.firstIndex { $0 == .line || $0 == .peek } ?? items.count }
+
+    /// Die Maus kommt auf das Themen-Widget oder verlässt es, auch über den Rand neben der Liste.
+    func pointer(inside: Bool) { wantLower(inside) }
     /// Nur für Prüfungen: verlangsamt das Überblenden.
     var slowdown = 1.0
 
@@ -350,8 +362,10 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     }
 
     @objc private func applyLower() {
+        // Eine Eingabe oder das Ziehen hält ein Thema offen. Danach fragt es noch einmal nach.
+        if !lowerWanted, topic != nil, editing != nil || drag != nil { return lowerWanted = true }
         // Ändert das Fenster unter der ruhenden Maus seine Größe, meldet macOS manchmal ein Verlassen, das keines ist.
-        if !lowerWanted, mouseIsOver, let window, convert(window.mouseLocationOutsideOfEventStream, from: nil).y >= lowerTop {
+        if !lowerWanted, (topic == nil ? self : superview)?.mouseIsOver == true, let window, convert(window.mouseLocationOutsideOfEventStream, from: nil).y >= lowerTop {
             lowerWanted = true
             return
         }
@@ -367,15 +381,24 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         let before = showsLower
         lowerShown = on
         guard showsLower != before else { return }
+        if topic != nil {
+            (offset, scrolled) = (0, 0)
+            guard projects.items.count > ListItem.topProjects else { return }
+            onExpand?(on)
+        }
         // Die alten Zeilen blenden aus, während die neuen schon dastehen und einblenden.
-        let kept = todoItems.count, old = Array(views.dropFirst(kept))
+        let kept = keptRows, old = Array(views.dropFirst(kept))
         views.removeLast(old.count)
         hovered = nil
         sync()
         fade(old, to: 0) { old.forEach { $0.removeFromSuperview() } }
         fade(Array(views.dropFirst(kept)), to: 1)
+        // Darüber rückt nichts, die Zeile unter der Maus bleibt also hervorgehoben.
+        if topic != nil { hovered = pointer.flatMap(index).flatMap { isEdited(items[$0]) ? nil : $0 } }
         heightChanged(shrink: true)
     }
+    /// Ein Thema mit mehr als fünf Projekten klappt auf oder zu.
+    var onExpand: ((Bool) -> Void)?
 
     private func fade(_ views: [NSView], to alpha: CGFloat, then done: @escaping @MainActor () -> Void = {}) {
         for v in views { v.alphaValue = 1 - alpha }
@@ -388,6 +411,11 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     private var showsAll = false
     /// Wie viele Projekte dafür auf den Bildschirm passen. Fenster und Liste wachsen nach unten.
     private var fitting: Int? {
+        if topic != nil {
+            // Ein Thema zeigt höchstens zehn und weniger, wenn es weit unten auf dem Bildschirm steht. Der Rest rollt.
+            guard let window, let screen = window.screen else { return ListItem.visibleProjects }
+            return min(ListItem.visibleProjects, max(ListItem.topProjects, Int((window.frame.maxY - screen.visibleFrame.minY - 93) / 30)))
+        }
         guard showsAll else { return nil }
         guard let window, let screen = window.screen ?? NSScreen.main else { return ListItem.visibleProjects }
         // Kopf, Fußzeile, beide Überschriften, Trennung, Eingabe und Knopf.
@@ -494,7 +522,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     // MARK: Aufbau
 
     var items: [ListItem] {
-        if let topic { return ListItem.items(for: topic, hint: topicHint, offset: offset, all: fitting, steps: openSteps, addsTo: stepsTarget) }
+        if let topic { return ListItem.items(for: topic, hint: topicHint, short: !showsLower, offset: offset, all: fitting, steps: openSteps, addsTo: stepsTarget) }
         guard showsLower else { return todoItems + [.peek] }
         return todoItems + ListItem.items(for: projects, open: projectsOpen, offset: offset, all: fitting, steps: openSteps, addsTo: stepsTarget)
             + ListItem.items(for: past, today: plan.day, open: openSection == .past, offset: offset)
@@ -579,7 +607,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     /// Nur für Prüfungen: Die Fläche liegt hinter allen Zeilen und umfasst genau die sichtbaren der ersten fünf Projekte.
     var topPanelFitsForTesting: Bool {
         let top = views.filter { if case .project(_, top: true)? = $0.item { true } else { false } }
-        guard items.contains(.line) else { return topPanel.isHidden }
+        guard items.contains(.line) || (topic != nil && items.contains(.peek)) else { return topPanel.isHidden }
         guard let place = subviews.firstIndex(of: topPanel), let first = top.first else { return false }
         return !topPanel.isHidden && topPanel.frame == top.reduce(first.frame) { $0.union($1.frame) }
             && views.allSatisfy { v in subviews.firstIndex(of: v).map { $0 > place } == true }
@@ -623,7 +651,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
             if case .project(_, let isTop) = item { inTop = isTop } else if !isStep(item) { inTop = false }
             return inTop
         }.map { NSRect(x: 0, y: $0.1.minY, width: $0.1.maxX, height: $0.1.height) }
-        topPanel.isHidden = top.isEmpty || !items.contains(.line)
+        topPanel.isHidden = top.isEmpty || !(items.contains(.line) || (topic != nil && items.contains(.peek)))
         if !topPanel.isHidden, let first = top.first { topPanel.frame = top.reduce(first) { $0.union($1) } }
     }
 
@@ -718,6 +746,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         finishEditing(commit: true, keepKeyboard: true)
         defer { releaseKeyboard() }
         guard let window = window as? ToolPanel else { return }
+        if topic != nil { setLower(true) }
         var text = "", hint = L("What needs doing?", "Was steht an?")
         switch target {
         case .new:
@@ -1065,7 +1094,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     /// Ist der aufgeklappte Teil zu lang, rollt sein Ausschnitt.
     override func scrollWheel(with event: NSEvent) {
         let last = lastOffset
-        guard last > 0, editing == nil, drag == nil else { return super.scrollWheel(with: event) }
+        guard last > 0, editing == nil, drag == nil, topic == nil || showsLower else { return super.scrollWheel(with: event) }
         if event.phase == .began { scrolled = 0 }
         scrolled -= event.hasPreciseScrollingDeltas ? event.scrollingDeltaY / 24 : event.scrollingDeltaY
         let steps = Int(scrolled)
@@ -1224,9 +1253,12 @@ final class ToolMenu: NSObject {
     var onSettings: (() -> Void)?
     var onTopic: (() -> Void)?
     var onQuit: (() -> Void)?
+    weak var actions: TodoActions? { didSet { trash.actions = actions } }
+    private let trash = TrashMenu()
 
     func append(to menu: NSMenu) {
-        let topic = Prefs.shared.showTopics ? [(L("New topic widget", "Neues Themen-Widget"), #selector(topicClicked))] : []
+        defer { trash.append(to: menu, at: menu.items.count - 2) }
+        let topic = actions?.canAddTopic == true ? [(L("New topic widget", "Neues Themen-Widget"), #selector(topicClicked))] : []
         for (title, action) in topic + [(L("Look back…", "Rückblick …"), #selector(historyClicked)), (L("Settings…", "Einstellungen …"), #selector(settingsClicked)), (L("Quit ThreeDo", "ThreeDo beenden"), #selector(quitClicked))] {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self

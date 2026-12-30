@@ -30,6 +30,18 @@ extension NSView {
 
 /// Fenster, in denen sich Text eingeben lässt.
 class TypingPanel: NSPanel {
+    /// Nur für Prüfungen: Kein Fenster ist zu sehen, und keines nimmt Maus oder Tastatur an. So stört nichts bei der Arbeit.
+    static let unseen = CommandLine.arguments.contains("--unsichtbar")
+
+    override func orderFrontRegardless() {
+        if Self.unseen { (alphaValue, ignoresMouseEvents) = (0, true) }
+        super.orderFrontRegardless()
+    }
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if Self.unseen { orderFrontRegardless() } else { super.makeKeyAndOrderFront(sender) }
+    }
+    override func makeKey() { if !Self.unseen { super.makeKey() } }
+
     /// Die App hat keine Menüleiste, also auch kein Menü "Bearbeiten". Die üblichen Tastenkürzel gibt es deshalb hier.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])

@@ -22,9 +22,10 @@ Most of us have far too many to-dos. It is enough to focus on three. ThreeDo is 
 - **“Focus?”:** after 45 to 90 minutes ThreeDo checks. If one of your three is still open and you haven’t checked anything off since the last time, it asks. Click the question away and the next check comes after 40 to 60 minutes. You can change the times or turn it off.
 - **Look back:** the last seven days as a list, or week, month, quarter and year as triangles. To-dos you finished later can still be checked off and turn purple.
 - **Projects & Next:** a list for what is coming up. The projects themselves can’t be checked off. Each project can have up to three sub-to-dos, which work like the ones above. Right-click up to three projects to mark them: they turn purple, move to the top, and wait on your free to-do slots each new day.
-- **Topic widgets:** the (+) next to the gear creates a separate widget for a topic. Give it a heading and add projects. They look like the ones in “Projects & Next” but don’t go on your to-do slots. You can turn this off in the settings.
+- **Topic widgets:** the (+) next to the gear creates a separate widget for a topic. Give it a heading and add projects. They look like the ones in “Projects & Next” but don’t go on your to-do slots. From the sixth project on, the widget shows only the first five and unfolds while the mouse is on it, from the eleventh on you can scroll. There are at most three, and you can turn each one off in the settings.
+- **Recently deleted:** deleted to-dos, sub-to-dos, projects and topics can be restored for 30 days, by right-clicking a widget or in the settings.
 - **Sounds** when you check something off, with a finale once all three are done. Pick one of five in the settings or turn them off. They play at the alert volume of your Mac.
-- **Two desktop widgets** that you can move or turn off.
+- **Two more desktop widgets** for your to-dos and the triangles that you can move or turn off.
 - **Questions** above the empty list to help you choose. You can add your own and remove any.
 - **English and German**, switchable in the settings. It starts in English.
 
@@ -54,7 +55,7 @@ After an update, macOS may ask whether ThreeDo may access data from other apps. 
 
 ## Privacy
 
-ThreeDo runs in the macOS app sandbox without any further entitlement: no network, no access to your other files. There is no account, no tracking and no update check. Your to-dos and projects are readable JSON files in `~/Library/Containers/local.threedo/Data/Library/Application Support/ThreeDo/`. If ThreeDo can’t read one of them, it starts empty and keeps the old file next to it with “defekt” in its name. Settings are in the same container. To remove all data, quit ThreeDo and delete the folder `~/Library/Containers/local.threedo`.
+ThreeDo runs in the macOS app sandbox without any further entitlement: no network, no access to your other files. There is no account, no tracking and no update check. Your to-dos and projects, including deleted ones for 30 days, are readable JSON files in `~/Library/Containers/local.threedo/Data/Library/Application Support/ThreeDo/`. If ThreeDo can’t read one of them, it starts empty and keeps the old file next to it with “defekt” in its name. Settings are in the same container. To remove all data, quit ThreeDo and delete the folder `~/Library/Containers/local.threedo`.
 
 ## For developers
 

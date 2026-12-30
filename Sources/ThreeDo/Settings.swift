@@ -34,7 +34,11 @@ class SettingsBackground: NSView {
         window?.setFrameOrigin(NSPoint(x: round(dragStart.origin.x + now.x - dragStart.mouse.x), y: round(dragStart.origin.y + now.y - dragStart.mouse.y)))
     }
 
+    /// Nur Träger für andere Ansichten, ohne eigene Fläche.
+    var isPlain = false
+
     override func draw(_ dirtyRect: NSRect) {
+        guard !isPlain else { return }
         let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 16, yRadius: 16)
         Theme.surface.setFill()
         shape.fill()
@@ -151,6 +155,13 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
     /// Schalter oder Zeiten der Frage "Fokus?" haben sich geändert.
     var onFocusChange: (() -> Void)?
     var onQuit: (() -> Void)?
+    /// Alle Themen, für die Schalter ihrer Widgets.
+    var topics: () -> Topics = { Topics() }
+    weak var actions: TodoActions? { didSet { trash.actions = actions } }
+    private let trash = TrashMenu()
+    private var trashButton: NSButton?
+    /// Je Thema ein Schalter, dazu seine Beschriftung.
+    private var topicSwitches: [(id: String, toggle: NSSwitch, label: NSTextField)] = []
 
     /// Zwei Spalten nebeneinander, damit das Fenster auch auf einen kleinen Bildschirm passt.
     private static let column: CGFloat = 340
@@ -224,7 +235,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         }
         row(L("Desktop widget", "Desktop-Widget"), sub: L("Your to-dos on the desktop", "Deine Todos auf dem Schreibtisch"), .widget)
         row(L("Triangles widget", "Dreiecke-Widget"), sub: L("Your week, month or year at a glance", "Woche, Monat oder Jahr auf einen Blick"), .triangles)
-        row(L("Topic widgets", "Themen-Widgets"), sub: L("Create one with the (+) next to the gear", "Mit (+) neben dem Zahnrad anlegen"), .topics)
+        row(L("Topic widgets", "Themen-Widgets"), sub: L("Up to three, with the (+) next to the gear", "Bis zu drei, mit (+) neben dem Zahnrad"), .topics)
+        addTopicSwitches(to: bg, x: x, y: &y)
         row(L("Sub-to-dos", "Untertodos"), sub: L("Up to three small steps per to-do and project", "Bis zu drei kleine Schritte je Todo und Projekt"), .steps)
         divider()
         group(L("Focus", "Fokus"))
@@ -260,15 +272,6 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             y += 28
         }
         y += 6
-        divider()
-        group(L("Sound", "Ton"))
-        row(L("When checking off", "Beim Abhaken"), sub: L("With a finale once all three are done", "Mit Finale, wenn alle drei geschafft sind"), .sound)
-        let sounds = ChoiceView(labels: SoundProfile.allCases.map(\.name), gap: 0)
-        sounds.frame = NSRect(x: x + 16, y: y, width: Self.column - 32, height: 24)
-        sounds.onPick = { [weak self] in self?.pick(SoundProfile.allCases[$0]) }
-        bg.addSubview(sounds)
-        soundChoice = sounds
-        y += 34
         let leftBottom = y + 6
 
         // Rechte Spalte.
@@ -313,6 +316,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         newQuestion = add
         y += 38
         divider()
+        group(L("Sound", "Ton"))
+        row(L("When checking off", "Beim Abhaken"), sub: L("With a finale once all three are done", "Mit Finale, wenn alle drei geschafft sind"), .sound)
+        let sounds = ChoiceView(labels: SoundProfile.allCases.map(\.name), gap: 0)
+        sounds.frame = NSRect(x: x + 16, y: y, width: Self.column - 32, height: 24)
+        sounds.onPick = { [weak self] in self?.pick(SoundProfile.allCases[$0]) }
+        bg.addSubview(sounds)
+        soundChoice = sounds
+        y += 34
+        divider()
         group(L("General", "Allgemein"))
         // Beide Wörter, damit jeder die Zeile findet.
         label("Language / Sprache", size: 13, weight: .medium, color: Theme.textPrimary, at: y)
@@ -322,6 +334,15 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         languages.onPick = { [weak self] in self?.pick(Language.allCases[$0]) }
         bg.addSubview(languages)
         languageChoice = languages
+        y += 32
+        label(L("Recently deleted", "Zuletzt gelöscht"), size: 13, weight: .medium, color: Theme.textPrimary, at: y)
+        let restore = NSButton(title: "", target: self, action: #selector(restoreClicked(_:)))
+        restore.isBordered = false
+        restore.attributedTitle = NSAttributedString(string: L("Restore…", "Wiederherstellen …"), attributes: [.font: Theme.font(12, .medium), .foregroundColor: Theme.open])
+        restore.sizeToFit()
+        restore.setFrameOrigin(NSPoint(x: x + Self.column - 16 - restore.frame.width, y: y))
+        bg.addSubview(restore)
+        trashButton = restore
         y += 32
         row(L("Start at login", "Beim Anmelden starten"), .login)
         y = max(y, leftBottom - 32)
@@ -346,6 +367,62 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         panel.contentView = bg
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue + 1)
         return panel
+    }
+
+    private static let topicRow: CGFloat = 28
+
+    /// Unter den Themen-Widgets je ein Schalter pro Thema, eingerückt. Mehr als drei gibt es nur aus einer älteren Fassung, dann rollt die Liste.
+    private func addTopicSwitches(to bg: NSView, x: CGFloat, y: inout CGFloat) {
+        topicSwitches = []
+        let all = topics().items
+        guard !all.isEmpty else { return }
+        let width = Self.column - 32, rows = SettingsBackground(frame: NSRect(x: 0, y: 0, width: width, height: CGFloat(all.count) * Self.topicRow))
+        for (i, topic) in all.enumerated() {
+            let top = CGFloat(i) * Self.topicRow, name = topic.title.isEmpty ? L("Untitled", "Ohne Titel") : topic.title
+            let field = NSTextField(labelWithString: name), toggle = NSSwitch()
+            field.font = Theme.font(12)
+            field.lineBreakMode = .byTruncatingTail
+            field.frame = NSRect(x: 14, y: top + 6, width: width - 70, height: 16)
+            toggle.controlSize = .small
+            toggle.tag = i
+            toggle.target = self
+            toggle.action = #selector(topicSwitched(_:))
+            toggle.setAccessibilityLabel(name)
+            toggle.sizeToFit()
+            toggle.setFrameOrigin(NSPoint(x: width + 2 - toggle.frame.width, y: round(top + (Self.topicRow - toggle.frame.height) / 2)))
+            rows.addSubview(field)
+            rows.addSubview(toggle)
+            topicSwitches.append((topic.id, toggle, field))
+        }
+        rows.isPlain = true
+        let height = min(CGFloat(all.count), CGFloat(Topics.limit) + 0.5) * Self.topicRow
+        if all.count > Topics.limit {
+            let scroll = NSScrollView(frame: NSRect(x: x + 16, y: y - 4, width: width, height: height))
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.scrollerStyle = .overlay
+            scroll.borderType = .noBorder
+            scroll.documentView = rows
+            bg.addSubview(scroll)
+        } else {
+            rows.setFrameOrigin(NSPoint(x: x + 16, y: y - 4))
+            bg.addSubview(rows)
+        }
+        y += height + 6
+    }
+
+    @objc private func topicSwitched(_ sender: NSSwitch) {
+        guard topicSwitches.indices.contains(sender.tag) else { return }
+        let id = topicSwitches[sender.tag].id, prefs = Prefs.shared
+        if sender.state == .off { prefs.hiddenTopics.insert(id) } else if topics().shown(hiding: prefs.hiddenTopics).items.count < Topics.limit { prefs.hiddenTopics.remove(id) }
+        sync()
+        onChange?()
+    }
+
+    @objc private func restoreClicked(_ sender: NSButton) {
+        trash.build()?.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.maxY + 4), in: sender)
+        sync()
     }
 
     /// Nach dem Klick, denn das Fenster wird dabei neu aufgebaut. Die obere Ecke bleibt, wo sie ist.
@@ -396,6 +473,16 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
         switches[.projects]?.state = prefs.markProjects ? .on : .off
         switches[.steps]?.state = prefs.showSteps ? .on : .off
         switches[.topics]?.state = prefs.showTopics ? .on : .off
+        let shown = topics().shown(hiding: prefs.hiddenTopics)
+        for (id, toggle, label) in topicSwitches {
+            let on = shown.contains(id)
+            toggle.state = on ? .on : .off
+            toggle.isEnabled = prefs.showTopics && (on || shown.items.count < Topics.limit)
+            label.textColor = prefs.showTopics ? Theme.textPrimary : Theme.textSecondary
+        }
+        let hasDeleted = actions?.deleted.isEmpty == false
+        trashButton?.isEnabled = hasDeleted
+        trashButton?.alphaValue = hasDeleted ? 1 : 0.4
         switches[.focus]?.state = prefs.focusOn ? .on : .off
         let times = [prefs.focusFirst, prefs.focusAgain].flatMap { [$0.lowerBound, $0.upperBound] }
         for (field, value) in zip(minutes, times) {
@@ -498,6 +585,8 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
             MainActor.assumeIsolated {
                 guard self.panel === closing, !closing.isVisible else { return }
                 self.switches = [:]
+                self.topicSwitches = []
+                self.trashButton = nil
                 self.minutes = []
                 self.questionList = nil
                 self.languageChoice = nil
@@ -518,6 +607,7 @@ final class SettingsController: NSObject, NSWindowDelegate, NSTextFieldDelegate 
 
     /// Nur für Prüfungen.
     var viewForTesting: NSView? { panel?.contentView }
+    var topicSwitchesForTesting: [NSSwitch] { topicSwitches.map(\.toggle) }
     var minutesForTesting: [NSTextField] { minutes }
     var newQuestionForTesting: NSTextField? { newQuestion }
     var languageForTesting: ChoiceView? { languageChoice }
