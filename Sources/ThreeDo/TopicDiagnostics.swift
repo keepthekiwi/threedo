@@ -69,6 +69,33 @@ extension AppDelegate {
         prefs.setTopicTopLeft("t1", place)
         tile.layout()
 
+        // Untertodos eines Projekts umsortieren.
+        let showedSteps = prefs.showSteps
+        prefs.showSteps = true
+        replaceForTesting(Topics([topic(3)]))
+        for t in ["x", "y", "z"] { addStep(t, to: topics.items[0].projects.items[1].id) }
+        func drag(_ a: Int, _ b: Int) {
+            let rects = list.rects()
+            func event(_ type: NSEvent.EventType, _ y: CGFloat) -> NSEvent? {
+                NSEvent.mouseEvent(with: type, location: list.convert(NSPoint(x: rects[a].midX, y: y), to: nil), modifierFlags: [], timestamp: 0,
+                                   windowNumber: list.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            }
+            event(.leftMouseDown, rects[a].midY).map(list.mouseDown)
+            for i in 1...10 { event(.leftMouseDragged, rects[a].midY + (rects[b].midY - rects[a].midY) * CGFloat(i) / 10).map(list.mouseDragged) }
+            event(.leftMouseUp, rects[b].midY).map(list.mouseUp)
+        }
+        func order() -> [String] { topics.items[0].projects.items[1].steps.map(\.title) }
+        move(list, 2)
+        let opens = reached { list.openSteps == [topics.items[0].projects.items[1].id] }, spotBefore = corner(tile)
+        // Zeilen: Überschrift, 0, 1, x, y, z, 2.
+        drag(3, 5)
+        let down = order() == ["y", "z", "x"] && list.settledForTesting && !list.openSteps.isEmpty
+        drag(5, 1)
+        let up = order() == ["x", "y", "z"] && list.settledForTesting
+        check(opens && down && up && corner(tile) == spotBefore && titles(list) == ["t1-0", "t1-1", "t1-2"], "Themen: Untertodos eines Projekts lassen sich durch Ziehen umsortieren \([opens, down, up])")
+        list.pointer(inside: false)
+        prefs.showSteps = showedSteps
+
         // Anzahl: höchstens drei, einzeln schaltbar.
         replaceForTesting(Topics([topic(2), topic(7, "t2")]))
         let offered = canAddTopic

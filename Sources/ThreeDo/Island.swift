@@ -593,7 +593,7 @@ final class IslandController {
     }
 
     private var entries: [Entry] = []
-    private let neighbor = Neighbor()
+    private var neighbor = Neighbor()
     /// Rechter Rand des Nachbarn je Bildschirm, zuletzt im zugeklappten Zustand.
     private var neighborEdges: [NSScreen: CGFloat] = [:]
     weak var actions: TodoActions?
@@ -628,6 +628,14 @@ final class IslandController {
 
     init() {
         neighbor.onChange = { [weak self] in self?.layoutAll() }
+    }
+
+    /// Nur für Prüfungen: ein anderer Nachbar.
+    func setNeighborForTesting(_ bundleID: String?) {
+        neighbor.enabled = false
+        neighbor = Neighbor(bundleID: bundleID)
+        neighbor.onChange = { [weak self] in self?.layoutAll() }
+        rebuild()
     }
 
     /// Baut die Inseln neu auf, zum Beispiel wenn ein Monitor an- oder abgesteckt wird.
@@ -691,14 +699,18 @@ final class IslandController {
         // Der linke Rand hängt nicht davon ab, ob Zusätze offen sind. So rückt nichts zur Seite, wenn einer dazukommt.
         let edge = IslandPlacement.neighborMaxX(windows: neighbor.frames, screen: screen.frame, last: neighborEdges[screen])
         neighborEdges[screen] = edge
+        // In der zweiten Reihe steht sie, wo sie ohne Nachbarn stünde, nur eine Menüleiste tiefer.
+        let below = IslandPlacement.isBelow(width: view.restWidth, screen: screen.frame, neighborMaxX: edge)
         let base = IslandPlacement.x(width: IslandView.baseWidth, screen: screen.frame, notchMaxX: view.geometry.notchMaxX,
-                                     neighborMaxX: edge)
+                                     neighborMaxX: below ? nil : edge)
         let rest = min(base, screen.frame.maxX - view.restWidth)
         // Aufgeklappt bleibt der linke Rand, wo die Dreiecke standen. Nur am Bildschirmrand rückt die Liste nach links.
         let anchor = panel.isVisible && panel.frame.width >= IslandView.width ? panel.frame.minX : rest
         let x = view.windowExpanded ? min(anchor, screen.frame.maxX - size.width) : rest
         view.badgeX = view.windowExpanded ? max(0, min(rest - x, size.width - view.restWidth)) : 0
-        let frame = NSRect(x: x, y: screen.frame.maxY - size.height, width: size.width, height: size.height)
+        // Eine offene Liste wechselt die Reihe nicht unter der Maus.
+        let top = view.windowExpanded && panel.isVisible ? panel.frame.maxY : screen.frame.maxY - (below ? view.geometry.barHeight : 0)
+        let frame = NSRect(x: x, y: top - size.height, width: size.width, height: size.height)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
         if !panel.isVisible { panel.orderFrontRegardless() }
     }

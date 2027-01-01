@@ -223,9 +223,14 @@ public struct DayPlan: Codable, Equatable, Sendable {
     }
 
     /// Verschiebt ein Todo an den Platz eines anderen, die dazwischen rücken auf. Die drei des Tages und die Zusätze
-    /// bleiben getrennt: Ein Zusatz wird durch Ziehen nicht zu einem der ursprünglichen drei.
+    /// bleiben getrennt: Ein Zusatz wird durch Ziehen nicht zu einem der ursprünglichen drei. Untertodos bleiben bei ihrem Todo.
     @discardableResult
     public mutating func move(id: String, onto target: String) -> Bool {
+        if let (i, from) = place(ofStep: id) {
+            guard id != target, let (owner, to) = place(ofStep: target), owner == i else { return false }
+            todos[i].steps.insert(todos[i].steps.remove(at: from), at: to)
+            return true
+        }
         guard id != target, let from = todos.firstIndex(where: { $0.id == id }), let to = todos.firstIndex(where: { $0.id == target }),
               todos[from].extra == todos[to].extra else { return false }
         todos.insert(todos.remove(at: from), at: to)

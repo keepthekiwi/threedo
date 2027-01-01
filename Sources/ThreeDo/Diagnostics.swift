@@ -55,7 +55,7 @@ extension AppDelegate {
             Language.chosen = l
             languageChanged()
         }
-        SoundPlayer.shared.muted = !Set(args).isDisjoint(with: ["--selbsttest", "--themen-test", "--speicher", "--bilder"])
+        SoundPlayer.shared.muted = !Set(args).isDisjoint(with: ["--selbsttest", "--themen-test", "--nachbar-test", "--speicher", "--bilder"])
         if args.contains("--demo") {
             replaceForTesting(Self.plan(Self.titles, done: [0], then: [Self.dentist]))
         }
@@ -79,6 +79,7 @@ extension AppDelegate {
         if args.contains("--langsam") { later(1) { self.slowMotion() } }
         if args.contains("--unten") { later(1) { self.slowLower() } }
         if args.contains("--themen-test") { later(1) { self.runTopicChecks() } }
+        if args.contains("--nachbar-test") { later(1) { self.runNeighborChecks() } }
         if args.contains("--selbsttest") { later(1) { self.selfTest() } }
         if args.contains("--bilder") { later(1) { self.printPictures() } }
         if args.contains("--speicher") { later(1) { self.memoryCycle(3) } }
@@ -885,6 +886,13 @@ extension AppDelegate {
                 return "\(plan.todos[1].steps[0].mark)\(plan.pinned?.title ?? "-")"
             }
             check(levels == ["1-", "2b1", "0-"] && plan.todos[1].mark == 0, "\(name): Rechtsklick auf das Dreieck eines Untertodos schaltet seinen Fokus weiter \(levels)")
+            // Zeilen: a, b, b1, b2, b3!, c. Weiter als bis an den Rand ihrer Gruppe kommt eine Zeile nicht.
+            let sides = plan.todos[1].steps
+            dragRow(list, 2, 4)
+            let down = plan.todos[1].steps == [sides[1], sides[2], sides[0]] && steps() == ["b2", "b3!", "b1"] && list.openSteps == [ids[1]] && list.settledForTesting
+            dragRow(list, 4, 0)
+            let up = plan.todos[1].steps == sides && steps() == ["b1", "b2", "b3!"] && list.settledForTesting
+            check(down && up && plan.todos.map(\.id) == ids && list.editing == nil, "\(name): Untertodos lassen sich durch Ziehen umsortieren und bleiben bei ihrem Todo \([down, up])")
             clickClose(list, 2, count: 2)
             let safe = plan.todos[1].steps.count == 3
             clickClose(list, 2)
@@ -1413,6 +1421,7 @@ extension AppDelegate {
         check(triangles.view == nil, "Dreiecke-Widget: lässt sich ausschalten")
         testTopics()
         topicChecks(check)
+        neighborChecks(check)
         Prefs.shared.showSteps = true
         print(failed ? "ENDE MIT FEHLERN" : "ENDE OHNE FEHLER")
         exit(failed ? 1 : 0)

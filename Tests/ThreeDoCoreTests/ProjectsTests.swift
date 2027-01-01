@@ -38,6 +38,12 @@ import Testing
         func rows(_ open: Set<String>, addsTo: String? = nil) -> [ListItem] { Array(ListItem.items(for: p, open: true, offset: 0, steps: open, addsTo: addsTo).dropFirst().dropLast()) }
         let main = p.items.map { ListItem.project($0, top: true) }, steps = p.items[0].steps.map { ListItem.step($0, of: a) }
         #expect(rows([]) == main && rows([a, b]) == [main[0]] + steps + [main[1]] && rows([b], addsTo: b) == main + [.addStep(b)])
+        // Umsortieren geht nur innerhalb des Projekts.
+        p.addStep("fremd", to: b)
+        let sorted = p.move(id: one, onto: two), order = p.items[0].steps.map(\.id).prefix(2) == [two, one], back = p.move(id: one, onto: two)
+        let across = p.move(id: one, onto: p.items[1].steps[0].id), onto = p.move(id: one, onto: b)
+        #expect(sorted && order && back && p.items[0].steps.map(\.id).prefix(2) == [one, two] && !across && !onto)
+        p.remove(id: p.items[1].steps[0].id)
         p.remove(id: two)
         #expect(p.items.count == 2 && p.items[0].steps.count == 2 && p.canAddStep(to: a))
         var t = Topics([Topic(id: "t", title: "Garten", projects: p)])

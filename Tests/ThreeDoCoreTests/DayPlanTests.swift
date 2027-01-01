@@ -104,6 +104,21 @@ private func plan(_ titles: String...) -> DayPlan {
         #expect(!crossed && p == before)
     }
 
+    @Test func untertodosBleibenBeimUmsortierenInIhremTodo() {
+        var p = plan("a", "b")
+        for t in ["a1", "a2", "a3"] { p.addStep(t, to: p.todos[0].id) }
+        p.addStep("b1", to: p.todos[1].id)
+        let a = p.todos[0].steps.map(\.id), b = p.todos[1].steps[0].id
+        p.toggleStep(id: a[0])
+        let down = p.move(id: a[0], onto: a[2])
+        #expect(down && p.todos[0].steps.map(\.title) == ["a2", "a3", "a1"] && p.todos[0].steps.map(\.done) == [false, false, true])
+        let up = p.move(id: a[0], onto: a[1])
+        #expect(up && p.todos[0].steps.map(\.id) == [a[0], a[1], a[2]])
+        let before = p
+        let moved = [p.move(id: a[0], onto: b), p.move(id: a[0], onto: p.todos[1].id), p.move(id: p.todos[1].id, onto: a[0]), p.move(id: a[0], onto: a[0])]
+        #expect(moved == [false, false, false, false] && p == before)
+    }
+
     @Test func textWirdBereinigt() {
         var p = plan("  Rechnung\n schreiben \t")
         #expect(p.todos[0].title == "Rechnung schreiben")
@@ -324,6 +339,18 @@ private func plan(_ titles: String...) -> DayPlan {
         #expect(IslandPlacement.neighborMaxX(windows: [open], screen: screen, last: nil) == nil)
         // Ohne Nachbar rückt ThreeDo wieder an die Aussparung.
         #expect(IslandPlacement.neighborMaxX(windows: [], screen: screen, last: last) == nil)
+    }
+
+    @Test func zweiteReiheNurOhnePlatzRechts() {
+        func below(_ edge: CGFloat?, _ width: CGFloat = 62) -> Bool { IslandPlacement.isBelow(width: width, screen: screen, neighborMaxX: edge) }
+        #expect(!below(nil))
+        #expect(!below(950))
+        // Bis genau an den Bildschirmrand bleibt sie daneben.
+        #expect(!below(1532))
+        #expect(below(1533))
+        // Ein angehefteter Task braucht mehr Platz.
+        #expect(!below(1300, 260))
+        #expect(below(1400, 260))
     }
 
     @Test func ohneNachbarAnDerAussparungOderMittig() {

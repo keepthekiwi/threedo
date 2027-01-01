@@ -116,8 +116,14 @@ public struct Projects: Codable, Equatable, Sendable {
     }
 
     /// Verschiebt ein Projekt an den Platz eines anderen. Mit `grouped` bleiben die markierten oben unter sich.
+    /// Untertodos bleiben bei ihrem Projekt.
     @discardableResult
     public mutating func move(id: String, onto target: String, grouped: Bool = true) -> Bool {
+        if let (i, from) = place(ofStep: id) {
+            guard id != target, let (owner, to) = place(ofStep: target), owner == i else { return false }
+            items[i].steps.insert(items[i].steps.remove(at: from), at: to)
+            return true
+        }
         guard id != target, let from = items.firstIndex(where: { $0.id == id }), let to = items.firstIndex(where: { $0.id == target }),
               !grouped || items[from].marked == items[to].marked else { return false }
         items.insert(items.remove(at: from), at: to)

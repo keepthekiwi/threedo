@@ -466,7 +466,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
     /// Eine Zeile wird gerade an eine andere Stelle gezogen.
     private struct Drag {
         let id: String
-        /// Zeilen, deren Plätze sie einnehmen darf: die drei des Tages, die Zusätze oder die Projekte. Die Trennung gehört nicht dazu.
+        /// Zeilen, deren Plätze sie einnehmen darf: die drei des Tages, die Zusätze, die Projekte oder die Untertodos desselben
+        /// Todos. Die Trennung gehört nicht dazu.
         let group: [Int]
         /// Bisheriger und neuer Platz in `group`.
         let start: Int
@@ -535,14 +536,17 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         plan.todos.first { $0.id == id }?.title ?? plan.step(id)?.title ?? projects.items.first { $0.id == id }?.title ?? projects.step(id)?.title
     }
 
-    /// Untertodos lassen sich nicht ziehen.
-    private static let fixedGroup = -1
+    /// Zeilen, die sich untereinander umsortieren lassen. Untertodos bleiben bei ihrem Todo oder Projekt.
+    private enum Group: Equatable {
+        case base, extras, projects, marked
+        case steps(of: String)
+    }
     /// Kennung und Text einer Zeile, die sich bearbeiten, ziehen und löschen lässt.
-    private func entry(_ item: ListItem) -> (id: String, title: String, group: Int)? {
+    private func entry(_ item: ListItem) -> (id: String, title: String, group: Group)? {
         switch item {
-        case .todo(let todo): (todo.id, todo.title, todo.extra ? 1 : 0)
-        case .project(let project, _): (project.id, project.title, project.marked ? 3 : 2)
-        case .step(let step, _): (step.id, step.title, Self.fixedGroup)
+        case .todo(let todo): (todo.id, todo.title, todo.extra ? .extras : .base)
+        case .project(let project, _): (project.id, project.title, project.marked ? .marked : .projects)
+        case .step(let step, let id): (step.id, step.title, .steps(of: id))
         default: nil
         }
     }
@@ -935,7 +939,7 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         pressStart = convert(pressPoint, from: nil)
         pressed = Date() < ignoresClicksUntil ? nil : index(at: convert(pressPoint, from: nil)).map { items[$0] }
         drag = nil
-        pressedTodo = pressed.flatMap { entry($0) }.flatMap { $0.group == Self.fixedGroup ? nil : $0.id }
+        pressedTodo = pressed.flatMap { entry($0)?.id }
         superview?.mouseDown(with: event)
     }
 
@@ -1114,7 +1118,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         // Das Fenster darf sich nicht abmelden, solange die Maustaste gedrückt ist. Die Tastatur geht beim Loslassen zurück.
         finishEditing(commit: true, keepKeyboard: true)
         // Beim Sortieren stehen nur die Todos da. Die gezogene Zeile bleibt dabei unter der Maus, das Fenster wird erst danach kleiner.
-        openSteps = []
+        // Wird ein Untertodo gezogen, bleibt alles offen. Nur eine Seite, die gerade noch fliegt, kommt sofort an.
+        if items.contains(where: { isStep($0) && entry($0)?.id == id }) { Celebration.stop(in: self) } else { openSteps = [] }
         if let before, let after = top() { pressStart.y += after - before }
         let items = items
         guard let i = items.firstIndex(where: { entry($0)?.id == id }) else { return }
@@ -1150,6 +1155,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         sync()
         heightChanged()
         releaseKeyboard()
+        // Beim Ziehen zählt es nicht, wenn die Maus die Liste verlässt.
+        leaveSteps()
         onDragEnd?()
     }
 
@@ -1171,6 +1178,8 @@ final class TodoListView: NSView, NSTextFieldDelegate {
         view.glide(to: slot)
         heightChanged()
         releaseKeyboard()
+        // Beim Ziehen zählt es nicht, wenn die Maus die Liste verlässt.
+        leaveSteps()
         onDragEnd?()
     }
 
